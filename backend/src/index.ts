@@ -13,6 +13,7 @@ import applicantRoutes from "./routes/applicants";
 import recruiterRoutes from "./routes/recruiters";
 import cvRoutes from "./routes/cv";
 import paymentRoutes from "./routes/payment";
+import adminRoutes from "./routes/admin"
 
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === "production";
@@ -36,6 +37,7 @@ const app = new Elysia()
       .use(recruiterRoutes)
       .use(cvRoutes)
       .use(paymentRoutes)
+      .use(adminRoutes)
   );
 
 if (isProd) {

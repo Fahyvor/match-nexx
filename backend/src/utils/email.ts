@@ -1,5 +1,5 @@
 import nodemailer from "nodemailer";
-
+import path from "path";
 // Strip surrounding quotes that dotenvx may inject (e.g. SMTP_USER="foo" -> foo)
 function stripQuotes(value: string): string {
   return value.replace(/^"|"$/g, "").trim();
@@ -24,7 +24,7 @@ console.log("EMAIL_FROM:", EMAIL_FROM);
 console.log("CONTACT_EMAIL:", CONTACT_EMAIL);
 
 /**
- * SMTP transporter
+ * SMTP transporter 07056830587
  *
  * Port 465 uses implicit SSL (secure: true).
  * Port 587 uses STARTTLS (secure: false).
@@ -374,6 +374,124 @@ MatchNexx
       );
     }
   },
+
+  sendAnnouncementEmail: async ({
+    email,
+    firstName,
+    subject,
+    message,
+    heading,
+    buttonText,
+    buttonUrl,
+    bannerPath,
+  }: {
+    email: string;
+    firstName?: string;
+    subject: string;
+    message: string;
+    heading?: string;
+    buttonText?: string;
+    buttonUrl?: string;
+    bannerPath?: string;
+  }) => {
+    try {
+      const safeName = escapeHtml(firstName || "there");
+      const safeSubject = escapeHtml(subject);
+      const safeHeading = escapeHtml(heading || subject);
+      const safeMessage = escapeHtml(message);
+
+      // Only allow normal web URLs for email buttons.
+      let safeButton = "";
+
+      if (buttonText && buttonUrl) {
+        const parsedUrl = new URL(buttonUrl);
+
+        if (!["https:", "http:"].includes(parsedUrl.protocol)) {
+          throw new Error("Invalid announcement button URL");
+        }
+
+        safeButton = `
+          <div style="text-align:center;margin:28px 0;">
+            <a
+              href="${escapeHtml(parsedUrl.toString())}"
+              style="
+                background:#d9a75a;
+                color:#040b1c;
+                padding:14px 26px;
+                border-radius:8px;
+                text-decoration:none;
+                font-weight:bold;
+                display:inline-block;
+              "
+            >
+              ${escapeHtml(buttonText)}
+            </a>
+          </div>
+        `;
+      }
+
+      const resolvedBannerPath =
+        bannerPath || path.join(process.cwd(), "public/assets/match-nexx-holiday-banner.jpg");
+      const bannerCid = "matchnexx-holiday-banner";
+
+      const info = await transporter.sendMail({
+        from: EMAIL_FROM,
+        to: email,
+        subject: `${subject} | MatchNexx`,
+        attachments: [
+          {
+            filename: "match-nexx-holiday-banner.jpg",
+            path: resolvedBannerPath,
+            cid: bannerCid,
+          },
+        ],
+        text: `Hi ${firstName || "there"},
+
+  ${message}
+
+  Visit https://www.match-nexx.com
+
+  Best regards,
+  The MatchNexx Team`,
+        html: `
+          <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#040b1c;color:#f4ebd9;border-radius:12px;overflow:hidden;">
+            <img
+              src="cid:${bannerCid}"
+              alt="Merry Christmas and Happy New Year from MatchNexx"
+              style="display:block;width:100%;height:auto;border:0;"
+            />
+
+            <div style="padding:28px 24px;">
+              <h2 style="margin:0 0 14px;color:#e5b869;font-weight:600;">${safeHeading}</h2>
+
+              <p style="margin:0 0 14px;color:#f4ebd9;">Hi ${safeName},</p>
+
+              <p style="margin:0 0 18px;line-height:1.7;white-space:pre-line;color:#d6dde8;">
+                ${safeMessage}
+              </p>
+
+              ${safeButton}
+
+              <p style="margin:24px 0 0;color:#b8c2d1;font-size:14px;">
+                Best regards,<br />
+                <strong style="color:#f4ebd9;">The MatchNexx Team</strong><br />
+                <a href="https://www.match-nexx.com" style="color:#e5b869;text-decoration:none;">www.match-nexx.com</a>
+              </p>
+            </div>
+          </div>
+        `,
+      });
+
+      return {
+        success: true,
+        messageId: info.messageId,
+      };
+    } catch (error) {
+      console.error(`Announcement email failed for ${email}:`, error);
+      throw error;
+    }
+  },
+
 };
 
 /**
