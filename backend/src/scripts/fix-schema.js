@@ -23,7 +23,8 @@ async function fixSchema() {
       DROP COLUMN IF EXISTS has_paid_cv CASCADE,
       DROP COLUMN IF EXISTS bachs_checkout_id CASCADE,
       DROP COLUMN IF EXISTS bachs_charge_id CASCADE,
-      DROP COLUMN IF EXISTS paid_at CASCADE
+      DROP COLUMN IF EXISTS paid_at CASCADE,
+      DROP COLUMN IF EXISTS free_cv_downloads_used CASCADE
     `);
     console.log('Dropped existing columns');
 
@@ -32,7 +33,8 @@ async function fixSchema() {
       ADD COLUMN has_paid_cv BOOLEAN DEFAULT false,
       ADD COLUMN bachs_checkout_id TEXT,
       ADD COLUMN bachs_charge_id TEXT,
-      ADD COLUMN paid_at TIMESTAMP
+      ADD COLUMN paid_at TIMESTAMP,
+      ADD COLUMN free_cv_downloads_used INTEGER NOT NULL DEFAULT 0
     `);
     console.log('Added columns with correct types');
 

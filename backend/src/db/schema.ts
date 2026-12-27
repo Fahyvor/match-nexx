@@ -83,6 +83,9 @@ export const applicants = pgTable("applicants", {
 
   hasPaidCv: boolean("has_paid_cv").default(false),
 
+  // Free CV PDF downloads used before the ₦2,000 unlock is required
+  freeCvDownloadsUsed: integer("free_cv_downloads_used").notNull().default(0),
+
   /*
    * Kept for backward compatibility.
    *

@@ -371,6 +371,9 @@ class ApiClient {
 
     getCvStatus: () =>
       this.client.get('/payments/cv/status'),
+
+    consumeCvDownload: () =>
+      this.client.post('/payments/cv/consume-download'),
   };
 }
 

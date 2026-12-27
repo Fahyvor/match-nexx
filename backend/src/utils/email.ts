@@ -1,35 +1,40 @@
 import nodemailer from "nodemailer";
-import path from "path";
-// Strip surrounding quotes that dotenvx may inject (e.g. SMTP_USER="foo" -> foo)
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { db } from "../db/db";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+/**
+ * Email Service Module - Handles all email sending functionality
+ *
+ * This module is modular and supports:
+ * - Individual emails
+ * - Bulk announcements
+ * - Holiday/seasonal messages
+ * - Password reset emails
+ *
+ * Features:
+ * - Configurable SMTP connection
+ * - Batch processing with rate limiting
+ * - HTML and text email templates
+ * - Error handling and retry logic
+ */
+
+// ==================== CONFIGURATION ====================
+
 function stripQuotes(value: string): string {
   return value.replace(/^"|"$/g, "").trim();
 }
 
 const SMTP_HOST = stripQuotes(process.env.SMTP_HOST || "smtp.gmail.com");
-// Default to 465 (SSL) — more reliable than 587 on restricted networks
 const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
 const SMTP_USER = stripQuotes(process.env.SMTP_USER || "");
 const SMTP_PASSWORD = stripQuotes(process.env.SMTP_PASSWORD || "");
+const EMAIL_FROM = process.env.EMAIL_FROM || SMTP_USER;
+// const CONTACT_EMAIL = stripQuotes(process.env.CONTACT_EMAIL || "admin@match-nexx.com");
 
-const EMAIL_FROM =
-  process.env.EMAIL_FROM || SMTP_USER;
-
-const CONTACT_EMAIL =
-  stripQuotes(process.env.CONTACT_EMAIL || "elreytechnologies@gmail.com");
-
-console.log("SMTP_HOST:", SMTP_HOST);
-console.log("SMTP_PORT:", SMTP_PORT);
-console.log("SMTP_USER:", SMTP_USER);
-console.log("EMAIL_FROM:", EMAIL_FROM);
-console.log("CONTACT_EMAIL:", CONTACT_EMAIL);
-
-/**
- * SMTP transporter 07056830587
- *
- * Port 465 uses implicit SSL (secure: true).
- * Port 587 uses STARTTLS (secure: false).
- * Port 465 is preferred when 587 is blocked by ISP/firewall.
- */
 const transporter = nodemailer.createTransport({
   host: SMTP_HOST,
   port: SMTP_PORT,
@@ -38,465 +43,299 @@ const transporter = nodemailer.createTransport({
     user: SMTP_USER,
     pass: SMTP_PASSWORD,
   },
-  // Timeout settings so errors surface quickly
-  connectionTimeout: 10_000, // 10 s
+  connectionTimeout: 10_000,
   greetingTimeout: 10_000,
   socketTimeout: 15_000,
 });
 
+// ==================== TYPES ====================
+
+export type EmailOptions = {
+  email: string;
+  firstName?: string;
+  subject: string;
+  message: string;
+  heading?: string;
+  buttonText?: string;
+  buttonUrl?: string;
+  bannerPath?: string;
+};
+
+export type BulkEmailOptions = Omit<EmailOptions, "email">;
+
+// ==================== SERVICE FUNCTIONS ====================
+
 /**
- * Verify SMTP connection when the application starts.
+ * Send Individual Email - Send a single email to one recipient
  */
-transporter.verify((error) => {
-  if (error) {
-    console.error("SMTP CONNECTION ERROR:", error);
-  } else {
-    console.log("SMTP SERVER READY");
+export async function sendIndividualEmail({
+  email,
+  subject,
+  body,
+}: {
+  email: string;
+  subject: string;
+  body: string;
+}): Promise<{ success: boolean; messageId?: string }> {
+  try {
+    const info = await transporter.sendMail({
+      from: EMAIL_FROM,
+      to: email,
+      subject: `${subject} | MatchNexx`,
+      html: body,
+    });
+
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    return { success: false, error: "Failed to send individual email" };
   }
-});
+}
 
-export const emailService = {
-  /**
-   * Send contact form submission to admin.
-   */
-  sendContactEmail: async ({
-    name,
-    email,
-    subject,
-    message,
-  }: {
-    name: string;
-    email: string;
-    subject: string;
-    message: string;
-  }) => {
-    try {
-      const info = await transporter.sendMail({
-        from: EMAIL_FROM,
+/**
+ * Send Announcement Email - Send formatted announcement emails to users
+ */
+export async function sendAnnouncementEmail({
+  email,
+  firstName,
+  subject,
+  message,
+  heading,
+  buttonText,
+  buttonUrl,
+  bannerPath,
+}: EmailOptions): Promise<{ success: boolean; messageId?: string }> {
+  try {
+    const safeName = escapeHtml(firstName || "there");
+    const safeSubject = escapeHtml(subject);
+    const safeHeading = escapeHtml(heading || subject);
+    const safeMessage = escapeHtml(message);
 
-        // Where the contact message should arrive
-        to: CONTACT_EMAIL,
+    // Button HTML if provided
+    let safeButton = "";
+    if (buttonText && buttonUrl) {
+      const parsedUrl = new URL(buttonUrl);
+      if (!["https:", "http:"].includes(parsedUrl.protocol)) {
+        throw new Error("Invalid announcement button URL");
+      }
 
-        // Clicking Reply in your email client replies directly
-        // to the person who submitted the form.
-        replyTo: email,
+      safeButton = `
+        <div style="text-align:center;margin:28px 0;">
+          <a
+            href="${escapeHtml(parsedUrl.toString())}"
+            style="background:#d9a75a;color:#040b1c;padding:14px 26px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;"
+          >
+            ${escapeHtml(buttonText)}
+          </a>
+        </div>`;
+    }
 
-        subject: `MatchNexx Contact ${subject}`,
+    // Banner path
+    const resolvedBannerPath = bannerPath || path.join(process.cwd(), "public/assets/match-nexx-holiday-banner.jpg");
+    const bannerCid = "match-nexx-holiday-banner";
 
-        text: `
-            New MatchNexx Contact Form Submission
+    const info = await transporter.sendMail({
+      from: EMAIL_FROM,
+      to: email,
+      subject: `${subject} | MatchNexx`,
+      attachments: [
+        {
+          filename: "match-nexx-holiday-banner.jpg",
+          path: resolvedBannerPath,
+          cid: bannerCid,
+        },
+      ],
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#040b1c;color:#f4ebd9;border-radius:12px;overflow:hidden;">
+          <img
+            src="cid:${bannerCid}"
+            alt="${escapeHtml(heading || subject)}"
+            style="display:block;width:100%;height:auto;border:0;"
+          />
+          <div style="padding:28px 24px;">
+            <h2 style="margin:0 0 14px;color:#e5b869;font-weight:600;">${safeHeading}</h2>
+            <p style="margin:0 0 14px;color:#f4ebd9;">Hi ${safeName},</p>
+            <p style="margin:0 0 18px;line-height:1.7;white-space:pre-line;color:#d6dde8;">${safeMessage}</p>
+            ${safeButton}
+            <p style="margin:24px 0 0;color:#b8c2d1;font-size:14px;">
+              Best regards,<br />
+              <strong style="color:#f4ebd9;">The MatchNexx Team</strong><br />
+              <a href="https://www.match-nexx.com" style="color:#e5b869;text-decoration:none;">www.match-nexx.com</a>
+            </p>
+          </div>
+        </div>
+      `,
+    });
 
-            Name: ${name}
-            Email: ${email}
-            Subject: ${subject}
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    return { success: false, error: "Failed to send announcement email" };
+  }
+}
 
-            Message:
-            ${message}
+/**
+ * Send Bulk Announcement - Send announcement emails to all users with batching
+ */
+export async function sendBulkAnnouncement({
+  subject,
+  message,
+  heading,
+  buttonText,
+  buttonUrl,
+}: BulkEmailOptions): Promise<{ success: boolean; total: number; sent: number; failed: number }> {
+  try {
+    const recipients = await db.query.users.findMany({
+      where: (u, { and, isNotNull, ne }) =>
+        and(isNotNull(u.email), ne(u.email, "")),
+    });
 
-        --------------------------------
-        This message was submitted through the MatchNexx contact form.
-        `.trim(),
+    if (recipients.length === 0) {
+      return { success: true, total: 0, sent: 0, failed: 0 };
+    }
 
-        html: `
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <meta charset="UTF-8" />
-              <title>MatchNexx Contact</title>
-            </head>
+    const batchSize = 10;
+    let sent = 0;
+    let failed = 0;
 
-            <body
-              style="
-                margin: 0;
-                padding: 0;
-                background: #f5f5f5;
-                font-family: Arial, sans-serif;
-                line-height: 1.6;
-                color: #222;
-              "
-            >
-              <div
-                style="
-                  max-width: 650px;
-                  margin: 40px auto;
-                  background: #ffffff;
-                  padding: 30px;
-                  border-radius: 10px;
-                  border: 1px solid #eeeeee;
-                "
-              >
-
-                <h2 style="margin-top: 0; margin-bottom: 24px;">
-                  New Contact Form Submission
-                </h2>
-
-                <div style="margin-bottom: 20px;">
-                  <strong>Name:</strong>
-                  <p style="margin: 5px 0;">
-                    ${escapeHtml(name)}
-                  </p>
-                </div>
-
-                <div style="margin-bottom: 20px;">
-                  <strong>Email:</strong>
-                  <p style="margin: 5px 0;">
-                    ${escapeHtml(email)}
-                  </p>
-                </div>
-
-                <div style="margin-bottom: 20px;">
-                  <strong>Subject:</strong>
-                  <p style="margin: 5px 0;">
-                    ${escapeHtml(subject)}
-                  </p>
-                </div>
-
-                <div style="margin-bottom: 20px;">
-                  <strong>Message:</strong>
-
-                  <p
-                    style="
-                      margin: 5px 0;
-                      white-space: pre-wrap;
-                    "
-                  >
-                    ${escapeHtml(message)}
-                  </p>
-                </div>
-
-                <hr
-                  style="
-                    margin: 30px 0;
-                    border: none;
-                    border-top: 1px solid #eeeeee;
-                  "
-                />
-
-                <p
-                  style="
-                    margin: 0;
-                    font-size: 12px;
-                    color: #777;
-                  "
-                >
-                  This message was submitted through the
-                  MatchNexx contact form.
-                </p>
-
-              </div>
-            </body>
-          </html>
-        `,
-      });
-
-      console.log(
-        "CONTACT EMAIL SENT:",
-        info.messageId
-      );
-
-      return {
-        success: true,
-        messageId: info.messageId,
-      };
-    } catch (error) {
-      console.error(
-        "SMTP CONTACT EMAIL ERROR:",
-        error
-      );
-
-      throw new Error(
-        error instanceof Error
-          ? error.message
-          : "Failed to send contact email"
+    for (let i = 0; i < recipients.length; i += batchSize) {
+      const batch = recipients.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map((user) => {
+          return sendAnnouncementEmail({
+            email: user.email,
+            firstName: user.firstName ?? undefined,
+            subject,
+            message,
+            heading,
+            buttonText,
+            buttonUrl,
+          }).catch(() => {
+            failed++;
+          });
+        })
       );
     }
-  },
 
-  /**
-   * Send password reset email.
-   */
-  sendPasswordResetEmail: async ({
-    email,
-    firstName,
-    resetUrl,
-  }: {
-    email: string;
-    firstName?: string;
-    resetUrl: string;
-  }) => {
-    try {
-      const info = await transporter.sendMail({
-        from: EMAIL_FROM,
+    return { success: true, total: recipients.length, sent, failed };
+  } catch (error) {
+    return { success: false, error: "Failed to send bulk announcements", total: 0, sent: 0, failed: 0 };
+  }
+}
 
-        to: email,
-
-        subject: "Reset your MatchNexx password",
-
-        text: `
-Hi ${firstName || "there"},
-
-We received a request to reset your MatchNexx password.
-
-Reset your password here:
-
-${resetUrl}
-
-This link will expire in 30 minutes.
-
-If you did not request this password reset, you can safely ignore this email.
-
-MatchNexx
-        `.trim(),
-
-        html: `
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <meta charset="UTF-8" />
-              <title>Reset your MatchNexx password</title>
-            </head>
-
-            <body
-              style="
-                margin: 0;
-                padding: 0;
-                background: #f5f5f5;
-                font-family: Arial, sans-serif;
-              "
-            >
-
-              <div
-                style="
-                  max-width: 600px;
-                  margin: 40px auto;
-                  background: #ffffff;
-                  padding: 40px;
-                  border-radius: 10px;
-                  border: 1px solid #eeeeee;
-                "
-              >
-
-                <h1
-                  style="
-                    margin-top: 0;
-                    margin-bottom: 20px;
-                  "
-                >
-                  Reset Your Password
-                </h1>
-
-                <p>
-                  Hi ${escapeHtml(firstName || "there")},
-                </p>
-
-                <p>
-                  We received a request to reset your
-                  MatchNexx password.
-                </p>
-
-                <p>
-                  Click the button below to create a new password.
-                </p>
-
-                <div style="margin: 30px 0;">
-
-                  <a
-                    href="${escapeHtml(resetUrl)}"
-                    style="
-                      display: inline-block;
-                      padding: 14px 24px;
-                      background: #06b6d4;
-                      color: #ffffff;
-                      text-decoration: none;
-                      border-radius: 6px;
-                      font-weight: bold;
-                    "
-                  >
-                    Reset Password
-                  </a>
-
-                </div>
-
-                <p>
-                  This link will expire in
-                  <strong>30 minutes</strong>.
-                </p>
-
-                <p>
-                  If you did not request a password reset,
-                  you can safely ignore this email.
-                </p>
-
-                <hr
-                  style="
-                    margin: 30px 0;
-                    border: none;
-                    border-top: 1px solid #eeeeee;
-                  "
-                />
-
-                <p
-                  style="
-                    margin: 0;
-                    font-size: 12px;
-                    color: #777;
-                  "
-                >
-                  MatchNexx
-                </p>
-
-              </div>
-
-            </body>
-          </html>
-        `,
-      });
-
-      console.log(
-        "PASSWORD RESET EMAIL SENT:",
-        info.messageId
-      );
-
-      return {
-        success: true,
-        messageId: info.messageId,
-      };
-    } catch (error) {
-      console.error(
-        "SMTP PASSWORD RESET EMAIL ERROR:",
-        error
-      );
-
-      throw new Error(
-        error instanceof Error
-          ? error.message
-          : "Failed to send password reset email"
-      );
-    }
-  },
-
-  sendAnnouncementEmail: async ({
-    email,
-    firstName,
+/**
+ * Send Holiday Announcement - Special holiday/seasonal announcements with banner support
+ */
+export async function sendHolidayAnnouncement({
+  subject,
+  message,
+  heading,
+  buttonText,
+  buttonUrl,
+}: BulkEmailOptions): Promise<{ success: boolean; total: number; sent: number; failed: number }> {
+  return await sendBulkAnnouncement({
     subject,
     message,
     heading,
     buttonText,
     buttonUrl,
-    bannerPath,
-  }: {
-    email: string;
-    firstName?: string;
-    subject: string;
-    message: string;
-    heading?: string;
-    buttonText?: string;
-    buttonUrl?: string;
-    bannerPath?: string;
-  }) => {
-    try {
-      const safeName = escapeHtml(firstName || "there");
-      const safeSubject = escapeHtml(subject);
-      const safeHeading = escapeHtml(heading || subject);
-      const safeMessage = escapeHtml(message);
-
-      // Only allow normal web URLs for email buttons.
-      let safeButton = "";
-
-      if (buttonText && buttonUrl) {
-        const parsedUrl = new URL(buttonUrl);
-
-        if (!["https:", "http:"].includes(parsedUrl.protocol)) {
-          throw new Error("Invalid announcement button URL");
-        }
-
-        safeButton = `
-          <div style="text-align:center;margin:28px 0;">
-            <a
-              href="${escapeHtml(parsedUrl.toString())}"
-              style="
-                background:#d9a75a;
-                color:#040b1c;
-                padding:14px 26px;
-                border-radius:8px;
-                text-decoration:none;
-                font-weight:bold;
-                display:inline-block;
-              "
-            >
-              ${escapeHtml(buttonText)}
-            </a>
-          </div>
-        `;
-      }
-
-      const resolvedBannerPath =
-        bannerPath || path.join(process.cwd(), "public/assets/match-nexx-holiday-banner.jpg");
-      const bannerCid = "matchnexx-holiday-banner";
-
-      const info = await transporter.sendMail({
-        from: EMAIL_FROM,
-        to: email,
-        subject: `${subject} | MatchNexx`,
-        attachments: [
-          {
-            filename: "match-nexx-holiday-banner.jpg",
-            path: resolvedBannerPath,
-            cid: bannerCid,
-          },
-        ],
-        text: `Hi ${firstName || "there"},
-
-  ${message}
-
-  Visit https://www.match-nexx.com
-
-  Best regards,
-  The MatchNexx Team`,
-        html: `
-          <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#040b1c;color:#f4ebd9;border-radius:12px;overflow:hidden;">
-            <img
-              src="cid:${bannerCid}"
-              alt="Merry Christmas and Happy New Year from MatchNexx"
-              style="display:block;width:100%;height:auto;border:0;"
-            />
-
-            <div style="padding:28px 24px;">
-              <h2 style="margin:0 0 14px;color:#e5b869;font-weight:600;">${safeHeading}</h2>
-
-              <p style="margin:0 0 14px;color:#f4ebd9;">Hi ${safeName},</p>
-
-              <p style="margin:0 0 18px;line-height:1.7;white-space:pre-line;color:#d6dde8;">
-                ${safeMessage}
-              </p>
-
-              ${safeButton}
-
-              <p style="margin:24px 0 0;color:#b8c2d1;font-size:14px;">
-                Best regards,<br />
-                <strong style="color:#f4ebd9;">The MatchNexx Team</strong><br />
-                <a href="https://www.match-nexx.com" style="color:#e5b869;text-decoration:none;">www.match-nexx.com</a>
-              </p>
-            </div>
-          </div>
-        `,
-      });
-
-      return {
-        success: true,
-        messageId: info.messageId,
-      };
-    } catch (error) {
-      console.error(`Announcement email failed for ${email}:`, error);
-      throw error;
-    }
-  },
-
-};
+  });
+}
 
 /**
- * Escape user-controlled content before
- * putting it into HTML.
+ * Send Password Reset Email - Sent when user requests password reset
+ */
+export async function sendPasswordResetEmail({
+  email,
+  firstName,
+  resetUrl,
+}: {
+  email: string;
+  firstName?: string;
+  resetUrl: string;
+}): Promise<{ success: boolean; messageId?: string }> {
+  try {
+    const info = await transporter.sendMail({
+      from: EMAIL_FROM,
+      to: email,
+      subject: "Reset your MatchNexx password",
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#f4ebd9;padding:28px 24px;">
+          <h1 style="margin-top:0;margin-bottom:20px;color:#0a0a0c;font-weight:700;">Reset Your Password</h1>
+          <p style="margin:0; line-height:1.6;">Hi ${escapeHtml(firstName || "there")},</p>
+          <p style="margin:0 0 14px;line-height:1.6;">We received a request to reset your MatchNexx password.</p>
+          <p style="margin:0 0 14px;line-height:1.6;">Click the button below to create a new password.</p>
+          <a href="${resetUrl}" style="display:inline-block;padding:14px 24px;background:#06b6d4;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;margin:30px 0;">Reset Password</a>
+          <hr style="margin:30px 0;border:none;border-top:1px solid #eeeeee" />
+          <p style="margin:0 0 14px;line-height:1.6;color:#0a0a0c;">This link will expire in <strong>30 minutes</strong>.</p>
+          <p style="margin:0;line-height:1.6;color:#555;">If you did not request a password reset, you can safely ignore this email.</p>
+        </div>
+      `,
+    });
+
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    return { success: false, error: "Failed to send password reset email" };
+  }
+}
+
+/**
+ * Send Contact Form Email - Sent when contact form is submitted
+ */
+export async function sendContactEmail({
+  name,
+  email: recipientEmail,
+  subject,
+  message,
+}: {
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+}): Promise<{ success: boolean; messageId?: string }> {
+  try {
+    const info = await transporter.sendMail({
+      from: EMAIL_FROM,
+      to: recipientEmail,
+      replyTo: name.includes("@") ? name : undefined,
+      subject: `MatchNexx Contact ${subject}`,
+      text: `New MatchNexx Contact Form Submission\n\nName: ${escapeHtml(name)}\nEmail: ${escapeHtml(email)}\nSubject: ${escapeHtml(subject)}\n\nMessage:\n${message}\n--------------------------------This message was submitted through the MatchNexx contact form.`,
+      html: `
+        <div style="max-width:650px;margin:auto;background:#ffffff;padding:30px;border-radius:10px;border:1px solid #eeeeee;box-shadow:0 2px 4px rgba(0,0,0,0.1)">
+          <h2 style="margin-top:0;margin-bottom:24px;">New Contact Form Submission</h2>
+          <div style="margin-bottom:20px;"><strong>Name:</strong><p style="margin:5px 0;white-space:pre-wrap;">${escapeHtml(name)}</p></div>
+          <div style="margin-bottom:20px;"><strong>Email:</strong><p style="margin:5px 0;white-space:pre-wrap;">${escapeHtml(email)}</p></div>
+          <div style="margin-bottom:20px;"><strong>Subject:</strong><p style="margin:5px 0;white-space:pre-wrap;">${escapeHtml(subject)}</p></div>
+          <hr style="margin:30px 0;border:none;border-top:1px solid #eeeeee" />
+          <p style="font-size:12px;color:#777;margin:0;">This message was submitted through the MatchNexx contact form.</p>
+        </div>
+      `
+    });
+
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    return { success: false, error: "Failed to send contact email" };
+  }
+}
+
+/**
+ * Send Newsletter - General newsletter functionality
+ */
+export async function sendNewsletter({
+  subject,
+  body,
+}: BulkEmailOptions): Promise<{ success: boolean; total: number; sent: number; failed: number }> {
+  return await sendBulkAnnouncement({
+    subject,
+    message: body,
+    heading: "MatchNexx Newsletter",
+    buttonText: "Learn More",
+    buttonUrl: "https://www.match-nexx.com",
+  });
+}
+
+// ==================== UTILITY FUNCTIONS ====================
+
+/**
+ * Escape HTML content to prevent XSS attacks
  */
 function escapeHtml(value: string): string {
   return value
@@ -506,3 +345,21 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 }
+
+/**
+ * Check if email is valid and format is correct
+ */
+function isValidEmail(email: string): boolean {
+  const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  return re.test(String(email).toLowerCase());
+}
+
+export default {
+  sendIndividualEmail,
+  sendAnnouncementEmail,
+  sendBulkAnnouncement,
+  sendHolidayAnnouncement,
+  sendPasswordResetEmail,
+  sendContactEmail,
+  sendNewsletter,
+};

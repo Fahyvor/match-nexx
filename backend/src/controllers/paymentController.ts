@@ -1,6 +1,6 @@
 import { db } from "../db/db";
 import { users, recruiters, subscriptions, applicants, transactions  } from "../db/schema";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, lt } from "drizzle-orm";
 import axios from "axios";
 
 const BACHS_API_KEY = process.env.BACHS_API_KEY!;
@@ -11,6 +11,9 @@ const PLAN_CODES: Record<"monthly" | "yearly", string> = {
   monthly: process.env.BACHS_MONTHLY_PRODUCT_ID!,
   yearly: process.env.BACHS_YEARLY_PRODUCT_ID!,
 };
+
+export const CV_PAYMENT_AMOUNT = 2000;
+export const FREE_CV_DOWNLOAD_LIMIT = 2;
 
 export const paymentController = {
   /**
@@ -476,7 +479,7 @@ initializeCvPayment: async (
           "pending",
 
         amount:
-          "1000.00",
+          "2000.00",
 
         currency:
           "NGN",
@@ -845,7 +848,7 @@ initializeCvPayment: async (
           checkoutId,
 
         amount:
-          1000,
+          CV_PAYMENT_AMOUNT,
 
         currency:
           "NGN",
@@ -994,17 +997,147 @@ initializeCvPayment: async (
         where: eq(applicants.userId, userId),
       });
 
+      const hasPaidCv = applicant?.hasPaidCv === true;
+      const freeDownloadsUsed = applicant?.freeCvDownloadsUsed ?? 0;
+      const freeDownloadsRemaining = hasPaidCv
+        ? 0
+        : Math.max(0, FREE_CV_DOWNLOAD_LIMIT - freeDownloadsUsed);
+
       return {
         success: true,
         data: {
-          hasPaidCv: applicant?.hasPaidCv || false,
+          hasPaidCv,
           paidAt: applicant?.paidAt || null,
-          amount: 1000,
+          freeDownloadsUsed,
+          freeDownloadsRemaining,
+          freeDownloadLimit: FREE_CV_DOWNLOAD_LIMIT,
+          amount: CV_PAYMENT_AMOUNT,
           currency: "NGN",
         },
       };
     } catch (e) {
       console.error("getCvStatus error:", e);
+      return {
+        success: false,
+        message: e instanceof Error ? e.message : "Internal server error",
+      };
+    }
+  },
+
+  /**
+   * Consume one free CV download (up to FREE_CV_DOWNLOAD_LIMIT),
+   * or authorise unlimited downloads for users who have paid ₦2,000.
+   */
+  consumeCvDownload: async (userId: string) => {
+    try {
+      if (!userId) {
+        return { success: false, message: "User ID is required" };
+      }
+
+      let applicant = await db.query.applicants.findFirst({
+        where: eq(applicants.userId, userId),
+      });
+
+      if (!applicant) {
+        const [created] = await db
+          .insert(applicants)
+          .values({ userId, hasPaidCv: false, freeCvDownloadsUsed: 0 })
+          .returning();
+        applicant = created;
+      }
+
+      const used = applicant.freeCvDownloadsUsed ?? 0;
+
+      if (applicant.hasPaidCv === true) {
+        return {
+          success: true,
+          data: {
+            allowed: true,
+            hasPaidCv: true,
+            freeDownloadsUsed: used,
+            freeDownloadsRemaining: 0,
+            freeDownloadLimit: FREE_CV_DOWNLOAD_LIMIT,
+            amount: CV_PAYMENT_AMOUNT,
+            currency: "NGN",
+          },
+        };
+      }
+
+      if (used >= FREE_CV_DOWNLOAD_LIMIT) {
+        return {
+          success: true,
+          message:
+            "You have used your 2 free CV downloads. Pay ₦2,000 to continue downloading.",
+          data: {
+            allowed: false,
+            requiresPayment: true,
+            hasPaidCv: false,
+            freeDownloadsUsed: used,
+            freeDownloadsRemaining: 0,
+            freeDownloadLimit: FREE_CV_DOWNLOAD_LIMIT,
+            amount: CV_PAYMENT_AMOUNT,
+            currency: "NGN",
+          },
+        };
+      }
+
+      const [updated] = await db
+        .update(applicants)
+        .set({
+          freeCvDownloadsUsed: used + 1,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(applicants.id, applicant.id),
+            eq(applicants.hasPaidCv, false),
+            lt(applicants.freeCvDownloadsUsed, FREE_CV_DOWNLOAD_LIMIT)
+          )
+        )
+        .returning();
+
+      if (!updated) {
+        // Concurrent download consumed the last free slot (or user just paid)
+        const current = await db.query.applicants.findFirst({
+          where: eq(applicants.id, applicant.id),
+        });
+        const currentPaid = current?.hasPaidCv === true;
+        const currentUsed = current?.freeCvDownloadsUsed ?? FREE_CV_DOWNLOAD_LIMIT;
+        return {
+          success: true,
+          message: currentPaid
+            ? undefined
+            : "You have used your 2 free CV downloads. Pay ₦2,000 to continue downloading.",
+          data: {
+            allowed: currentPaid,
+            requiresPayment: !currentPaid,
+            hasPaidCv: currentPaid,
+            freeDownloadsUsed: currentUsed,
+            freeDownloadsRemaining: currentPaid
+              ? 0
+              : Math.max(0, FREE_CV_DOWNLOAD_LIMIT - currentUsed),
+            freeDownloadLimit: FREE_CV_DOWNLOAD_LIMIT,
+            amount: CV_PAYMENT_AMOUNT,
+            currency: "NGN",
+          },
+        };
+      }
+
+      const newUsed = updated.freeCvDownloadsUsed ?? used + 1;
+      return {
+        success: true,
+        data: {
+          allowed: true,
+          hasPaidCv: false,
+          freeDownloadsUsed: newUsed,
+          freeDownloadsRemaining: Math.max(0, FREE_CV_DOWNLOAD_LIMIT - newUsed),
+          freeDownloadLimit: FREE_CV_DOWNLOAD_LIMIT,
+          amount: CV_PAYMENT_AMOUNT,
+          currency: "NGN",
+        },
+      };
+    } catch (e) {
+      console.error("consumeCvDownload error:", e);
       return {
         success: false,
         message: e instanceof Error ? e.message : "Internal server error",

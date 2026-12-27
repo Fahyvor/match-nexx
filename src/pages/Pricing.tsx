@@ -9,10 +9,17 @@ export default function Pricing() {
     offers: [
       {
         "@type": "Offer",
+        name: "Freemium Candidate Node",
+        price: "0",
+        priceCurrency: "NGN",
+        description: "Build and preview your structured CV with 2 free PDF downloads.",
+      },
+      {
+        "@type": "Offer",
         name: "Candidate Node",
         price: "2000",
         priceCurrency: "NGN",
-        description: "Structured CV generation, public talent link, and live telemetry.",
+        description: "Unlimited CV downloads, public talent link, and live application telemetry after the 2 free downloads.",
       },
       {
         "@type": "Offer",
@@ -27,8 +34,8 @@ export default function Pricing() {
   return (
     <div className="min-h-screen bg-[#070708] text-zinc-300 font-sans antialiased px-6 lg:px-16 pt-20 pb-32 w-full mx-auto">
       <SEO
-        title="Platform Pricing | Plans for Candidates & Recruiters"
-        description="Simple, transparent pricing for AI structured CV generation and high-speed recruiter candidate search. Unlock unlimited candidate discovery on MatchNexx."
+        title="Platform Pricing | Free CV Builder & Plans for Candidates & Recruiters"
+        description="Start free with 2 CV PDF downloads, then unlock unlimited downloads for ₦2,000. Simple, transparent pricing for AI structured CV generation and recruiter candidate search on MatchNexx."
         canonicalPath="/pricing"
         jsonLd={pricingStructuredData}
       />
@@ -42,16 +49,42 @@ export default function Pricing() {
         </p>
       </div>
 
-      <div className="grid md:grid-cols-3 gap-8">
+      <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-8">
+        <div className="bg-[#0f0f12] border border-[#00E5FF]/40 p-8 flex flex-col justify-between relative">
+          <div className="absolute -top-3 right-6 bg-[#00E5FF] text-black text-[9px] font-mono uppercase font-bold px-2 py-0.5">
+            FREE TIER
+          </div>
+          <div>
+            <span className="font-mono text-xs text-[#00E5FF] uppercase block mb-2">Applicants</span>
+            <h2 className="text-2xl font-extrabold text-white uppercase mb-2">Freemium Node</h2>
+            <p className="text-3xl font-extrabold text-[#00E5FF] font-mono mb-6">
+              ₦0 <span className="text-xs font-normal text-zinc-500">/ free</span>
+            </p>
+            <ul className="space-y-3 font-mono text-xs text-white mb-8">
+              <li>✓ Build & Preview Your CV Free</li>
+              <li>✓ 2 Free CV PDF Downloads</li>
+              <li>✓ AI-Assisted CV Writing</li>
+              <li>✓ Upgrade Only When You Need More</li>
+            </ul>
+          </div>
+          <Link
+            to="/applicant/dashboard"
+            className="w-full border border-[#00E5FF] cursor-pointer hover:bg-[#00E5FF] hover:text-black text-[#00E5FF] font-mono text-xs py-3 uppercase tracking-widest transition-colors text-center block"
+          >
+            Start Free
+          </Link>
+        </div>
+
         <div className="bg-[#0f0f12] border border-zinc-800 p-8 flex flex-col justify-between">
           <div>
             <span className="font-mono text-xs text-zinc-500 uppercase block mb-2">Applicants</span>
             <h2 className="text-2xl font-extrabold text-white uppercase mb-2">Candidate Node</h2>
             <p className="text-3xl font-extrabold text-[#00E5FF] font-mono mb-6">
-              ₦2,000 <span className="text-xs font-normal text-zinc-500">/ forever</span>
+              ₦2,000 <span className="text-xs font-normal text-zinc-500">/ one-time</span>
             </p>
             <ul className="space-y-3 font-mono text-xs text-white mb-8">
-              <li>✓ Structured CV Generation</li>
+              <li>✓ Everything in Freemium</li>
+              <li>✓ Unlimited CV PDF Downloads</li>
               <li>✓ Public Talent Link</li>
               <li>✓ Live Application Telemetry</li>
             </ul>
@@ -60,7 +93,7 @@ export default function Pricing() {
             to="/applicant/dashboard"
             className="w-full border border-zinc-700 cursor-pointer hover:border-white text-white font-mono text-xs py-3 uppercase tracking-widest transition-colors text-center block"
           >
-            Deploy Profile
+            Unlock Unlimited
           </Link>
         </div>
 

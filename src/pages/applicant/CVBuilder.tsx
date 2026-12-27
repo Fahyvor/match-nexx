@@ -1144,7 +1144,7 @@ export default function CVBuilder() {
 
           {/* Pricing Note */}
           <div className="text-center text-xs text-zinc-500 font-mono">
-            Downloading high-resolution export ready for ATS & admissions requires a one-time ₦2,000 unlock fee.
+            Downloading high-resolution export ready for ATS & admissions requires a one-time ₦2,000 unlock fee after 2 free downloads.
           </div>
         </div>
       </div>
@@ -1287,7 +1287,7 @@ export default function CVBuilder() {
               disabled={saving}
               className="px-6 py-2.5 bg-gradient-to-r from-accent-cyan to-blue-600 text-white font-bold text-xs uppercase tracking-widest rounded-lg shadow-lg hover:shadow-cyan-500/30 transition-all cursor-pointer"
             >
-              {saving ? 'Saving...' : 'Preview & Download (₦2,000) ↗'}
+              {saving ? 'Saving...' : 'Preview & Download (2 Free) ↗'}
             </button>
           </div>
         </div>
@@ -2161,7 +2161,7 @@ export default function CVBuilder() {
               disabled={saving}
               className="flex-1 relative px-6 py-3.5 text-xs font-bold uppercase tracking-widest bg-gradient-to-r from-accent-cyan via-teal-400 to-accent-pink text-black shadow-lg hover:shadow-accent-cyan/30 cursor-pointer transition-all duration-300 rounded-xl font-mono"
             >
-              {saving ? 'Saving...' : 'Save & Preview CV (₦2,000 to Download) ↗'}
+              {saving ? 'Saving...' : 'Save & Preview CV (2 Free Downloads) ↗'}
             </button>
           </div>
         </div>

@@ -134,6 +134,17 @@ const app = new Elysia({ prefix: "/payments" })
           );
         }
       )
+
+      // POST /payments/cv/consume-download
+      // Uses one of the 2 free downloads, or confirms paid access
+      .post(
+        "/consume-download",
+        async ({ user }) => {
+          return paymentController.consumeCvDownload(
+            user.sub
+          );
+        }
+      )
   )
 
   // =========================================================

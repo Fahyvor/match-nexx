@@ -14,6 +14,7 @@ import recruiterRoutes from "./routes/recruiters";
 import cvRoutes from "./routes/cv";
 import paymentRoutes from "./routes/payment";
 import adminRoutes from "./routes/admin"
+import emailService from "./utils/email"
 
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === "production";

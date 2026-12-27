@@ -10,7 +10,7 @@ import Template01 from '../../templates/01';
 import Template02 from '../../templates/02';
 import type { ResumeData, EducationEntry, ExperienceEntry, ProjectEntry, ReferenceEntry, CvTemplateType } from '../../types/resume';
 import api from '../../utils/api';
-import SleekToast from 'sleek-toast';
+import SleekToast, { toast } from 'sleek-toast';
 
 import CvPaywallModal from '../../components/CvPaywallModal';
 
@@ -23,6 +23,8 @@ const CVPreview: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [hasPaidCv, setHasPaidCv] = useState<boolean | null>(null);
+  const [freeDownloadsRemaining, setFreeDownloadsRemaining] = useState<number>(2);
+  const [checkingDownload, setCheckingDownload] = useState(false);
   const [showPaywallModal, setShowPaywallModal] = useState(false);
 
   const [selectedTemplate, setSelectedTemplate] = useState<CvTemplateType>(() => {
@@ -41,11 +43,16 @@ const CVPreview: React.FC = () => {
     const fetchUserCV = async () => {
       try {
         setLoading(true);
-        const statusRes = (await api.payments.getCvStatus()) as { success?: boolean; data?: { hasPaidCv?: boolean } };
+        const statusRes = (await api.payments.getCvStatus()) as {
+          success?: boolean;
+          data?: { hasPaidCv?: boolean; freeDownloadsRemaining?: number };
+        };
         if (statusRes.success && statusRes.data) {
           setHasPaidCv(statusRes.data.hasPaidCv ?? false);
+          setFreeDownloadsRemaining(statusRes.data.freeDownloadsRemaining ?? 0);
         } else {
           setHasPaidCv(false);
+          setFreeDownloadsRemaining(0);
         }
 
         // Retrieve local academic extra fields if any
@@ -165,18 +172,22 @@ const CVPreview: React.FC = () => {
     fetchUserCV();
   }, [resumeFromStore, dispatch, selectedTemplate]);
 
-  // Intercept browser print when user has not paid
+  // Intercept browser print while user has no paid access
   useEffect(() => {
     const handleBeforePrint = (e: Event) => {
       if (!hasPaidCv) {
         e.preventDefault();
-        setShowPaywallModal(true);
+        if (freeDownloadsRemaining <= 0) {
+          setShowPaywallModal(true);
+        } else {
+          toast.error(`Use the Download PDF button to use your free download (${freeDownloadsRemaining} left).`);
+        }
       }
     };
 
     window.addEventListener('beforeprint', handleBeforePrint);
     return () => window.removeEventListener('beforeprint', handleBeforePrint);
-  }, [hasPaidCv]);
+  }, [hasPaidCv, freeDownloadsRemaining]);
 
   // Merge stored academic data if present
   let localAcademicFields: Partial<ResumeData> = {};
@@ -255,12 +266,54 @@ const CVPreview: React.FC = () => {
     }
   };
 
-  const handleDownloadClick = () => {
-    if (!hasPaidCv) {
+  const handleDownloadClick = async () => {
+    if (hasPaidCv) {
+      await handleDownloadPdf();
+      return;
+    }
+
+    if (freeDownloadsRemaining <= 0) {
       setShowPaywallModal(true);
       return;
     }
-    handleDownloadPdf();
+
+    try {
+      setCheckingDownload(true);
+      const res = (await api.payments.consumeCvDownload()) as {
+        success?: boolean;
+        message?: string;
+        data?: {
+          allowed?: boolean;
+          requiresPayment?: boolean;
+          freeDownloadsRemaining?: number;
+        };
+      };
+
+      if (res?.success && res.data?.allowed) {
+        const remaining = res.data.freeDownloadsRemaining ?? Math.max(0, freeDownloadsRemaining - 1);
+        setFreeDownloadsRemaining(remaining);
+        if (remaining === 0) {
+          toast.success('Free download used. You have 0 free downloads left — pay ₦2,000 to download again.');
+        } else {
+          toast.success(`Free download started. ${remaining} free download${remaining === 1 ? '' : 's'} remaining.`);
+        }
+        await handleDownloadPdf();
+      } else if (res?.data?.requiresPayment || res?.data?.allowed === false) {
+        setFreeDownloadsRemaining(0);
+        setShowPaywallModal(true);
+      } else {
+        toast.error(res?.message || 'Unable to verify download access.');
+      }
+    } catch (err: unknown) {
+      const errorObj = err as { response?: { data?: { message?: string } }; message?: string };
+      toast.error(
+        errorObj?.response?.data?.message ||
+        errorObj?.message ||
+        'Unable to verify download access.'
+      );
+    } finally {
+      setCheckingDownload(false);
+    }
   };
 
   if (loading) {
@@ -301,7 +354,11 @@ const CVPreview: React.FC = () => {
               display: none !important;
             }
             body::before {
-              content: "Payment of ₦2,000 required to print or download CV.";
+              content: "${
+                freeDownloadsRemaining > 0
+                  ? `Use the Download PDF button to export your CV (${freeDownloadsRemaining} free download${freeDownloadsRemaining === 1 ? '' : 's'} left).`
+                  : 'You have used your 2 free downloads. Payment of ₦2,000 is required to continue downloading your CV.'
+              }";
               display: block;
               font-family: sans-serif;
               font-size: 18px;
@@ -316,13 +373,26 @@ const CVPreview: React.FC = () => {
       {/* Paywall Modal overlay */}
       {showPaywallModal && (
         <CvPaywallModal
-          title={selectedTemplate === 'academic' ? "Download Your Academic & Research CV" : "Download Your Professional CV"}
-          description="Pay a one-time fee of ₦2,000 to unlock and download your personal, publication & ATS-ready CV in high-resolution PDF format."
-          badgeText="₦2,000 PAYMENT REQUIRED TO DOWNLOAD"
-          buttonText="Pay ₦2,000 to Download CV →"
+          title={selectedTemplate === 'academic' ? "Unlock Your Academic & Research CV" : "Unlock Your Professional CV"}
+          description={
+            freeDownloadsRemaining > 0
+              ? `You have ${freeDownloadsRemaining} free download${freeDownloadsRemaining === 1 ? '' : 's'} left. After that, pay a one-time fee of ₦2,000 to keep downloading your CV in high-resolution PDF format.`
+              : "You have used your 2 free CV downloads. Pay a one-time fee of ₦2,000 to continue downloading your CV in high-resolution PDF format."
+          }
+          badgeText={
+            freeDownloadsRemaining > 0
+              ? `${freeDownloadsRemaining} FREE DOWNLOAD${freeDownloadsRemaining === 1 ? '' : 'S'} REMAINING`
+              : "2 FREE DOWNLOADS USED • ₦2,000 TO CONTINUE"
+          }
+          buttonText={
+            freeDownloadsRemaining > 0
+              ? "Pay ₦2,000 for Unlimited Downloads →"
+              : "Pay ₦2,000 to Continue Downloading →"
+          }
           onClose={() => setShowPaywallModal(false)}
           onSuccess={() => {
             setHasPaidCv(true);
+            setFreeDownloadsRemaining(0);
             setShowPaywallModal(false);
           }}
         />
@@ -369,15 +439,24 @@ const CVPreview: React.FC = () => {
         <div className="flex items-center gap-3 self-end md:self-auto">
           <button
             onClick={handleDownloadClick}
-            disabled={downloading}
+            disabled={downloading || checkingDownload}
             className="px-5 py-2.5 bg-gradient-to-r from-accent-cyan to-blue-600 text-white font-bold text-xs uppercase tracking-widest rounded-lg shadow-md hover:shadow-lg transition-all disabled:opacity-60 flex items-center gap-2 cursor-pointer"
           >
             {downloading ? (
               'Generating...'
+            ) : checkingDownload ? (
+              'Checking...'
             ) : hasPaidCv ? (
               <>
                 <FaDownload className="w-3.5 h-3.5" />
                 <span>Download PDF</span>
+              </>
+            ) : freeDownloadsRemaining > 0 ? (
+              <>
+                <FaDownload className="w-3.5 h-3.5" />
+                <span>
+                  Download PDF ({freeDownloadsRemaining} free {freeDownloadsRemaining === 1 ? 'download' : 'downloads'} left)
+                </span>
               </>
             ) : (
               <>

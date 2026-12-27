@@ -7,7 +7,7 @@ import { users } from "../db/schema";
 import { db } from "../db/db";
 import { eq } from "drizzle-orm";
 import { calculateProfileCompletion } from "../utils/profileCompletion";
-import { emailService } from "../utils/email";
+import emailService from "../utils/email";
 import {
   generateResetToken,
   hashResetToken,

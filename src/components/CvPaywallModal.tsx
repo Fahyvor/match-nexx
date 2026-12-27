@@ -16,9 +16,9 @@ export default function CvPaywallModal({
   onSuccess,
   onClose,
   title = "Download Your Professional CV",
-  description = "Pay a one-time fee of ₦2,000 to unlock and download your personal, ATS-optimized CV in high-resolution PDF format.",
-  badgeText = "PAYMENT REQUIRED TO DOWNLOAD",
-  buttonText = "Pay ₦2,000 to Download CV →",
+  description = "You've used your 2 free downloads. Pay a one-time fee of ₦2,000 to unlock and download your CV in high-resolution PDF format.",
+  badgeText = "₦2,000 PAYMENT REQUIRED TO CONTINUE",
+  buttonText = "Pay ₦2,000 to Continue Downloading →",
 }: CvPaywallModalProps) {
   void onSuccess;
   const [loading, setLoading] = useState(false);
@@ -130,7 +130,7 @@ export default function CvPaywallModal({
       <div className="p-6 bg-white dark:bg-cyber-dark/50 border border-zinc-800 rounded-xl space-y-3">
         <div className="flex justify-between items-center text-xs font-mono">
           <span className="text-white">
-            CV Download & ATS Export Fee
+            CV Download Unlock
           </span>
 
           <span className="text-accent-cyan font-bold text-base">
@@ -139,11 +139,13 @@ export default function CvPaywallModal({
         </div>
 
         <p className="text-[11px] text-zinc-400 text-left leading-normal">
+          ✓ 2 free CV downloads before payment.
+          <br />
           ✓ High resolution PDF export ready for job applications.
           <br />
           ✓ ATS-optimized formatting for recruiter platforms.
           <br />
-          ✓ Permanent access to update and download your CV.
+          ✓ Unlimited access to update and download your CV after payment.
         </p>
       </div>
 

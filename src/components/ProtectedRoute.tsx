@@ -1,23 +1,29 @@
-import { useSelector } from "react-redux";
-import { Outlet, Navigate } from "react-router-dom";
-import type { RootState } from "../redux/store";
+import type { ReactNode } from 'react';
+import { Navigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import type { UserRole } from '../types/auth';
 
-const ProtectedRoute = ({ role }: { role?: string }) => {
-  const user = useSelector((state: RootState) => state.user.user);
-  const token = useSelector((state: RootState) => state.user.token);
+interface ProtectedRouteProps {
+  roles?: UserRole[];
+  children?: ReactNode;
+}
 
-  const isAuthenticated = !!token;
-  const userRole = user?.role;
+export default function ProtectedRoute({ roles = [], children }: ProtectedRouteProps) {
+  const auth = useAuth();
 
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+  if (!auth.isAuthenticated) {
+    return <Navigate to={roles.includes('admin') ? '/admin/login' : '/login'} replace />;
   }
 
-  if (role && userRole !== role) {
-    return <div>You don't have permission to access this route.</div>;
+  const userRole = auth.user?.role ?? auth.user?.userType;
+
+  if (roles.length > 0 && (!userRole || !roles.includes(userRole))) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        Access Denied
+      </div>
+    );
   }
 
-  return <Outlet />;
-};
-
-export default ProtectedRoute;
+  return children ? <>{children}</> : null;
+}
