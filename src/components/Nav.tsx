@@ -26,7 +26,9 @@ const Nav = () => {
       navigate("/login");
       return;
     }
-    if (role === "recruiter") {
+    if (role === "admin") {
+      navigate("/admin/dashboard");
+    } else if (role === "recruiter") {
       navigate("/recruiter/dashboard");
     } else {
       navigate("/applicant/dashboard");

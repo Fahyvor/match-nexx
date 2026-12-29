@@ -71,7 +71,7 @@ export const jobController = {
     };
   },
 
-    //  CREATE JOB
+  //  CREATE JOB
   createJob: async (
     recruiterId: string,
     jobData: {
@@ -131,7 +131,7 @@ export const jobController = {
     };
   },
 
-    //  UPDATE JOB
+  //  UPDATE JOB
   updateJob: async (
     jobId: string,
     recruiterId: string,
@@ -172,7 +172,7 @@ export const jobController = {
     };
   },
 
-    //  DELETE JOB
+  //  DELETE JOB
   deleteJob: async (jobId: string, recruiterId: string) => {
     const existing = await db
       .select()
@@ -201,7 +201,7 @@ export const jobController = {
     };
   },
 
-  // IMPROVE JOB DESCRIPTION WITH AI
+  // IMPROVE JOB DESCRIPTION 
   improveDescription: async (data: {
     title?: string;
     company?: string;

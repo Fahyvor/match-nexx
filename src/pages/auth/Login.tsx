@@ -30,9 +30,11 @@ export default function Login() {
         toast.success('Login successful', 4000);
 
         navigate(
-          user.role === 'applicant'
-            ? '/applicant/dashboard'
-            : '/recruiter/dashboard'
+          user.role === 'admin'
+            ? '/admin/dashboard'
+            : user.role === 'applicant'
+              ? '/applicant/dashboard'
+              : '/recruiter/dashboard'
         );
       } else {
         const errorMessage =

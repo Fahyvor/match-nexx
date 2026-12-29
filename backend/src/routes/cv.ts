@@ -138,6 +138,15 @@ const app = new Elysia({ prefix: "/cv" })
         description: t.String(),
       }),
     }
+  )
+
+  .post(
+    "/export-docx",
+    async ({ user, body }) =>
+      cvController.exportDocx(
+        user?.sub,
+        body as Parameters<typeof cvController.exportDocx>[1]
+      )
   );
 
 export default app;

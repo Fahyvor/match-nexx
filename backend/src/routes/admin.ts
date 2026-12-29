@@ -1,329 +1,889 @@
-import { Elysia } from "elysia";
-import { bearer } from "@elysiajs/bearer";
+import { Elysia, t } from "elysia";
+import { eq, desc, sql, and, or, ilike, gte } from "drizzle-orm";
 import { authMiddleware } from "../middlewares/auth";
 import { db } from "../db/db";
-import { sendAnnouncementEmail } from "../utils/email";
+import {
+  users,
+  jobs,
+  applications,
+  cvs,
+  coverLetters,
+  downloadLogs,
+  transactions,
+  announcements,
+  applicants,
+} from "../db/schema";
+import { verifyPassword } from "../modules/auth";
+import { createToken } from "../utils/jwt";
+import {
+  sendAnnouncementEmail,
+  sendBulkAnnouncement,
+  sendHolidayAnnouncement,
+} from "../utils/email";
 
 /**
- * Admin API Routes - Email & Announcement Management
- *
- * This module handles all admin-related email and announcement functionality.
- * Modular structure for easy testing and maintenance.
+ * Admin API Routes
+ * Handles Admin Auth, Users Management, Download & Revenue Monitoring, and Announcements.
+ * Mounted inside `/api` in `index.ts`, so prefix is `/admin` -> `/api/admin/*`.
  */
-
-const adminRoutes = new Elysia({ prefix: "/api/admin" }).use(bearer());
+const adminRoutes = new Elysia({ prefix: "/admin" });
 
 // ==================== AUTHENTICATION ====================
 
-/**
- * Login Admin - Authenticate admin credentials
- * @route POST /auth/login
- * @body { email: string, password: string }
- * @response { success: boolean, token?: string, error?: string }
- */
-adminRoutes
-  .post("/auth/login", async ({ body }) => {
+adminRoutes.post(
+  "/auth/login",
+  async ({ body, set }) => {
     const user = await db.query.users.findFirst({
-      where: (u, { eq, and, or }) =>
-        and(
-          eq(u.email, body.email),
-          or(
-            eq(u.userType, "admin"),
-            eq(u.userType, "recruiter")
-          )
-        ),
+      where: eq(users.email, body.email),
     });
 
-    if (!user) {
-      return { success: false, error: "Invalid credentials" };
+    if (!user || user.role !== "admin") {
+      set.status = 401;
+      return { success: false, error: "Access restricted to administrators" };
     }
 
-    // Check password (simplified - you may need to hash properly)
-    const isPasswordValid = await user.password === body.password;
-
+    const isPasswordValid = verifyPassword(body.password, user.password);
     if (!isPasswordValid) {
+      set.status = 401;
       return { success: false, error: "Invalid email or password" };
     }
 
-    const token = await user.generateToken();
+    const token = createToken(user.id, user.email, user.role);
+    const safeUser = {
+      id: user.id,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      role: user.role,
+    };
 
     return {
       success: true,
       token,
-      userType: user.userType,
-      firstName: user.firstName,
-      lastName: user.lastName,
+      user: safeUser,
+      data: { token, user: safeUser },
     };
-  })
-  .post("/auth/logout", async ({ set }) => {
-    // Admin sessions are handled via token expiration on logout
-    return { success: true, message: "Logged out successfully" };
-  });
-
-// ==================== ALL USERS MANAGEMENT ====================
-
-/**
- * Get All Users - Fetch user list with pagination
- * @route GET /users
- * @response { users: Array<{ id: string, email: string, name: string, userType: string }>, total: number, page: number, limit: number }
- */
-adminRoutes.get("/users", async ({ query }) => {
-  const { page = 1, limit = 20 } = query;
-
-  const [users] = await db
-    .select()
-    .from(users)
-    .limit(Number(limit))
-    .offset((Number(page) - 1) * Number(limit));
-
-  return {
-    users: users.map(({ id, email, name, userType }) => ({
-      id,
-      email,
-      name,
-      userType,
-    })),
-    total: await db
-      .select({ count: true })
-      .from(users),
-    page: Number(page),
-    limit: Number(limit),
-  };
-});
-
-/**
- * Get Single User - Fetch a specific user's details
- * @route GET /users/{id}
- * @response { id: string, email: string, name: string, userType: string }
- */
-adminRoutes.get("/users/:id", async ({ params }) => {
-  const user = await db.query.users.findFirst({
-    where: (u, { eq }) => eq(u.id, params.id),
-  });
-
-  if (!user) {
-    return { success: false, error: "User not found" };
+  },
+  {
+    body: t.Object({
+      email: t.String(),
+      password: t.String(),
+    }),
   }
+);
 
-  return {
-    id: user.id,
-    email: user.email,
-    name: `${user.firstName} ${user.lastName}`,
-    userType: user.userType,
-  };
+adminRoutes.post("/auth/logout", async () => {
+  return { success: true, message: "Logged out successfully" };
 });
 
-/**
- * Update User - Update user profile information
- * @route PUT /users/{id}
- * @body { firstName?: string, lastName?: string }
- * @response { success: boolean, message: string, data: object }
- */
-adminRoutes.put("/users/:id", async ({ params, body }) => {
-  const [updated] = await db
-    .update(users)
-    .set({
-      firstName: body.firstName,
-      lastName: body.lastName,
+// ==================== PROTECTED ADMIN ROUTES ====================
+
+adminRoutes.guard({}, (protectedApp) =>
+  protectedApp
+    .use(authMiddleware(["admin"]))
+
+    // ==================== SYSTEM STATS ====================
+    .get("/stats", async () => {
+      const [
+        totalUsersRes,
+        applicantsRes,
+        recruitersRes,
+        adminsRes,
+        jobsRes,
+        appsRes,
+        cvsRes,
+        coverLettersRes,
+        downloadsRes,
+        revenueRes,
+      ] = await Promise.all([
+        db.select({ count: sql<number>`count(*)::int` }).from(users),
+        db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(users)
+          .where(eq(users.role, "applicant")),
+        db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(users)
+          .where(eq(users.role, "recruiter")),
+        db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(users)
+          .where(eq(users.role, "admin")),
+        db.select({ count: sql<number>`count(*)::int` }).from(jobs),
+        db.select({ count: sql<number>`count(*)::int` }).from(applications),
+        db.select({ count: sql<number>`count(*)::int` }).from(cvs),
+        db.select({ count: sql<number>`count(*)::int` }).from(coverLetters),
+        db.select({ count: sql<number>`count(*)::int` }).from(downloadLogs),
+        db
+          .select({
+            total: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
+          })
+          .from(transactions)
+          .where(eq(transactions.status, "successful")),
+      ]);
+
+      return {
+        success: true,
+        totalUsers: totalUsersRes[0]?.count ?? 0,
+        activeApplicants: applicantsRes[0]?.count ?? 0,
+        activeRecruiters: recruitersRes[0]?.count ?? 0,
+        totalAdmins: adminsRes[0]?.count ?? 0,
+        totalJobs: jobsRes[0]?.count ?? 0,
+        totalApplications: appsRes[0]?.count ?? 0,
+        totalCvs: cvsRes[0]?.count ?? 0,
+        totalCoverLetters: coverLettersRes[0]?.count ?? 0,
+        totalDownloads: downloadsRes[0]?.count ?? 0,
+        totalRevenueNgn: Number(revenueRes[0]?.total ?? 0),
+      };
     })
-    .where(eq(users.id, params.id))
-    .returning();
 
-  return {
-    success: true,
-    message: "User updated successfully",
-    data: updated[0],
-  };
-});
+    // ==================== DOWNLOAD & REVENUE ANALYTICS ====================
+    .get("/analytics/downloads", async ({ query }) => {
+      const days = Math.min(Math.max(Number(query.days) || 14, 1), 90);
+      const sinceDate = new Date();
+      sinceDate.setDate(sinceDate.getDate() - (days - 1));
+      sinceDate.setHours(0, 0, 0, 0);
 
-// ==================== EMAIL FUNCTIONS ====================
-
-/**
- * Send Individual Email - Send email to a specific user
- * @route POST /emails/send
- * @body { recipientId: string, subject: string, body: string }
- * @response { success: boolean, messageId: string | undefined }
- */
-adminRoutes.post("/emails/send", async ({ body }) => {
-  try {
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(eq(users.id, body.recipientId))
-      .limit(1);
-
-    if (!user) {
-      return { success: false, error: "User not found" };
-    }
-
-    await sendAnnouncementEmail({
-      email: user.email,
-      firstName: user.firstName,
-      subject: body.subject,
-      message: body.body || "Your MatchNexx journey awaits...",
-      heading: body.heading || body.subject,
-      buttonText: body.buttonText || "Visit our website",
-      buttonUrl: body.buttonUrl || "https://www.match-nexx.com",
-    });
-
-    return { success: true, messageId: user.email };
-  } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : "Failed to send email" };
-  }
-});
-
-/**
- * Bulk Send Emails - Send emails to multiple users at once
- * @route POST /emails/bulk-send
- * @body { subject: string, body: string, heading?: string, buttonText?: string, buttonUrl?: string }
- * @response { success: boolean, total: number, sent: number, failed: number }
- */
-adminRoutes.post("/emails/bulk-send", async ({ body }) => {
-  try {
-    const [users] = await db.select().from(users);
-
-    if (users.length === 0) {
-      return { success: true, total: 0, sent: 0, failed: 0 };
-    }
-
-    const batchSize = 10;
-    let sent = 0;
-    let failed = 0;
-
-    for (let i = 0; i < users.length; i += batchSize) {
-      const batch = users.slice(i, i + batchSize);
-      await Promise.all(
-        batch.map(async (user) => {
-          try {
-            await emailService.sendAnnouncementEmail({
-              email: user.email,
-              firstName: user.firstName,
-              subject: body.subject,
-              message: body.body || "Your MatchNexx journey awaits...",
-              heading: body.heading || body.subject,
-              buttonText: body.buttonText || "Visit our website",
-              buttonUrl: body.buttonUrl || "https://www.match-nexx.com",
-            });
-            sent++;
-          } catch {
-            failed++;
-          }
+      const allLogs = await db
+        .select({
+          id: downloadLogs.id,
+          userId: downloadLogs.userId,
+          documentType: downloadLogs.documentType,
+          format: downloadLogs.format,
+          category: downloadLogs.category,
+          isFree: downloadLogs.isFree,
+          accessTier: downloadLogs.accessTier,
+          createdAt: downloadLogs.createdAt,
+          userEmail: users.email,
+          userFirstName: users.firstName,
+          userLastName: users.lastName,
         })
+        .from(downloadLogs)
+        .leftJoin(users, eq(downloadLogs.userId, users.id))
+        .orderBy(desc(downloadLogs.createdAt));
+
+      const allCoverLetters = await db
+        .select({ category: coverLetters.category })
+        .from(coverLetters);
+
+      const allTransactions = await db
+        .select({
+          id: transactions.id,
+          userId: transactions.userId,
+          type: transactions.type,
+          status: transactions.status,
+          amount: transactions.amount,
+          currency: transactions.currency,
+          paidAt: transactions.paidAt,
+          createdAt: transactions.createdAt,
+          userEmail: users.email,
+          userFirstName: users.firstName,
+          userLastName: users.lastName,
+        })
+        .from(transactions)
+        .leftJoin(users, eq(transactions.userId, users.id))
+        .orderBy(desc(transactions.createdAt));
+
+      const activeSubsRes = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(applicants)
+        .where(gte(applicants.coverLetterPaidUntil, new Date()));
+
+      const totalDownloads = allLogs.length;
+
+      // Primary 4 download channels to compare which download performs better
+      const channelSeeds = [
+        { key: "cv_pdf", label: "CV PDF", documentType: "cv", format: "pdf" },
+        { key: "cv_docx", label: "CV .DOCX", documentType: "cv", format: "docx" },
+        {
+          key: "cover_letter_pdf",
+          label: "Cover Letter PDF",
+          documentType: "cover_letter",
+          format: "pdf",
+        },
+        {
+          key: "cover_letter_docx",
+          label: "Cover Letter .DOCX",
+          documentType: "cover_letter",
+          format: "docx",
+        },
+      ];
+
+      const comparisonChannels = channelSeeds
+        .map((ch) => {
+          const matching = allLogs.filter(
+            (l) => l.documentType === ch.documentType && l.format === ch.format
+          );
+          const count = matching.length;
+          const freeCount = matching.filter((l) => l.isFree).length;
+          const paidCount = count - freeCount;
+          const sharePercent =
+            totalDownloads > 0
+              ? Number(((count / totalDownloads) * 100).toFixed(1))
+              : 0;
+          return {
+            ...ch,
+            count,
+            freeCount,
+            paidCount,
+            sharePercent,
+          };
+        })
+        .sort((a, b) => b.count - a.count);
+
+      const topPerforming =
+        comparisonChannels[0] && comparisonChannels[0].count > 0
+          ? comparisonChannels[0]
+          : null;
+
+      const cvTotal = allLogs.filter((l) => l.documentType === "cv").length;
+      const coverLetterTotal = allLogs.filter(
+        (l) => l.documentType === "cover_letter"
+      ).length;
+      const pdfTotal = allLogs.filter((l) => l.format === "pdf").length;
+      const docxTotal = allLogs.filter((l) => l.format === "docx").length;
+      const freeTotal = allLogs.filter((l) => l.isFree).length;
+      const paidTotal = totalDownloads - freeTotal;
+
+      // CV Template breakdown
+      const cvTemplates = [
+        {
+          key: "professional",
+          label: "Template 01: Industry / ATS CV",
+          count: allLogs.filter(
+            (l) => l.documentType === "cv" && l.category === "professional"
+          ).length,
+        },
+        {
+          key: "academic",
+          label: "Template 02: Academic & Research CV",
+          count: allLogs.filter(
+            (l) => l.documentType === "cv" && l.category === "academic"
+          ).length,
+        },
+      ];
+
+      // Cover Letter Category breakdown (Job vs Student Scholarship)
+      const coverLetterCategories = [
+        {
+          key: "job",
+          label: "Job Application Cover Letters",
+          createdCount: allCoverLetters.filter((c) => c.category === "job").length,
+          downloadCount: allLogs.filter(
+            (l) => l.documentType === "cover_letter" && l.category === "job"
+          ).length,
+          pdfCount: allLogs.filter(
+            (l) =>
+              l.documentType === "cover_letter" &&
+              l.category === "job" &&
+              l.format === "pdf"
+          ).length,
+          docxCount: allLogs.filter(
+            (l) =>
+              l.documentType === "cover_letter" &&
+              l.category === "job" &&
+              l.format === "docx"
+          ).length,
+        },
+        {
+          key: "scholarship",
+          label: "Student Scholarship Cover Letters",
+          createdCount: allCoverLetters.filter((c) => c.category === "scholarship")
+            .length,
+          downloadCount: allLogs.filter(
+            (l) =>
+              l.documentType === "cover_letter" && l.category === "scholarship"
+          ).length,
+          pdfCount: allLogs.filter(
+            (l) =>
+              l.documentType === "cover_letter" &&
+              l.category === "scholarship" &&
+              l.format === "pdf"
+          ).length,
+          docxCount: allLogs.filter(
+            (l) =>
+              l.documentType === "cover_letter" &&
+              l.category === "scholarship" &&
+              l.format === "docx"
+          ).length,
+        },
+      ];
+
+      // Revenue breakdown by product type
+      const successfulTx = allTransactions.filter((t) => t.status === "successful");
+      const pendingTx = allTransactions.filter((t) => t.status === "pending");
+
+      const productSpecs = [
+        { key: "cv_builder", label: "CV Unlock (₦2,000)" },
+        { key: "cover_letter_monthly", label: "Cover Letter Plan (₦1,000/mo)" },
+        { key: "docx_unlock", label: "Editable .DOCX Export (₦5,000)" },
+        { key: "recruiter_subscription", label: "Recruiter Subscriptions" },
+      ];
+
+      const revenueProducts = productSpecs.map((spec) => {
+        const matching = successfulTx.filter((t) => t.type === spec.key);
+        const revenueNgn = matching.reduce(
+          (sum, t) => sum + Number(t.amount || 0),
+          0
+        );
+        return {
+          ...spec,
+          count: matching.length,
+          revenueNgn,
+        };
+      });
+
+      const totalRevenueNgn = successfulTx.reduce(
+        (sum, t) => sum + Number(t.amount || 0),
+        0
       );
-    }
 
-    return { success: true, total: users.length, sent, failed };
-  } catch (error) {
-    return { success: false, error: "Failed to send bulk emails" };
-  }
-});
+      // Daily trend over last `days`
+      const trendMap = new Map<
+        string,
+        {
+          date: string;
+          cvPdf: number;
+          cvDocx: number;
+          coverLetterPdf: number;
+          coverLetterDocx: number;
+          total: number;
+        }
+      >();
 
-/**
- * Send Announcement Email - Generic announcement email functionality
- * @route POST /announcements/send
- * @body { subject: string, body: string, heading?: string, buttonText?: string, buttonUrl?: string }
- * @response { success: boolean, total: number, sent: number }
- */
-adminRoutes.post("/announcements/send", async ({ body }) => {
-  return await adminRoutes.post("/emails/bulk-send")(body);
-});
+      for (let i = 0; i < days; i++) {
+        const d = new Date(sinceDate);
+        d.setDate(sinceDate.getDate() + i);
+        const iso = d.toISOString().slice(0, 10);
+        trendMap.set(iso, {
+          date: iso,
+          cvPdf: 0,
+          cvDocx: 0,
+          coverLetterPdf: 0,
+          coverLetterDocx: 0,
+          total: 0,
+        });
+      }
 
-/**
- * Send Holiday Announcement Email - Holiday/seasonal announcements
- * @route POST /announcements/holiday
- * @body { subject: string, message: string, heading?: string, buttonText?: string, banner?: File }
- * @response { success: boolean, total: number, sent: number }
- */
-adminRoutes.post("/announcements/holiday", async ({ body }) => {
-  return await adminRoutes.post("/emails/bulk-send")(body);
-});
+      for (const log of allLogs) {
+        if (!log.createdAt) continue;
+        const iso = new Date(log.createdAt).toISOString().slice(0, 10);
+        const bucket = trendMap.get(iso);
+        if (!bucket) continue;
+        bucket.total++;
+        if (log.documentType === "cv" && log.format === "pdf") bucket.cvPdf++;
+        else if (log.documentType === "cv" && log.format === "docx")
+          bucket.cvDocx++;
+        else if (log.documentType === "cover_letter" && log.format === "pdf")
+          bucket.coverLetterPdf++;
+        else if (log.documentType === "cover_letter" && log.format === "docx")
+          bucket.coverLetterDocx++;
+      }
 
-// ==================== ANNOUNCEMENT MANAGEMENT ====================
+      return {
+        success: true,
+        summary: {
+          totalDownloads,
+          cvTotal,
+          coverLetterTotal,
+          pdfTotal,
+          docxTotal,
+          freeTotal,
+          paidTotal,
+          activeCoverLetterSubscriptions: activeSubsRes[0]?.count ?? 0,
+          totalCoverLettersCreated: allCoverLetters.length,
+          topPerforming,
+        },
+        comparisonChannels,
+        cvTemplates,
+        coverLetterCategories,
+        revenueSummary: {
+          totalRevenueNgn,
+          successfulTransactions: successfulTx.length,
+          pendingTransactions: pendingTx.length,
+          products: revenueProducts,
+        },
+        dailyTrend: Array.from(trendMap.values()),
+        recentDownloads: allLogs.slice(0, 25).map((l) => ({
+          id: l.id,
+          userName:
+            `${l.userFirstName || ""} ${l.userLastName || ""}`.trim() ||
+            "Unknown User",
+          userEmail: l.userEmail || "—",
+          documentType: l.documentType,
+          format: l.format,
+          category: l.category,
+          isFree: l.isFree,
+          accessTier: l.accessTier,
+          createdAt: l.createdAt,
+        })),
+        recentTransactions: allTransactions.slice(0, 20).map((t) => ({
+          id: t.id,
+          userName:
+            `${t.userFirstName || ""} ${t.userLastName || ""}`.trim() ||
+            "Unknown User",
+          userEmail: t.userEmail || "—",
+          type: t.type,
+          status: t.status,
+          amount: Number(t.amount || 0),
+          currency: t.currency,
+          paidAt: t.paidAt,
+          createdAt: t.createdAt,
+        })),
+      };
+    })
 
-/**
- * Create Announcement - Store announcement for future distribution
- * @route POST /announcements/create
- * @body { subject: string, body: string, heading?: string, type: "standard" | "holiday" }
- * @response { success: boolean, messageId: string, id: number }
- */
-adminRoutes.post("/announcements/create", async ({ body }) => {
-  try {
-    const [id] = await db.insert(announcements).values({
-      subject: body.subject,
-      body: body.body || "",
-      heading: body.heading || body.subject,
-      type: body.type || "standard",
-      createdBy: await authMiddleware.get(["admin"]),
-      createdAt: new Date(),
-    }).returning();
+    // ==================== USERS MANAGEMENT ====================
+    .get("/users", async ({ query }) => {
+      const page = Math.max(Number(query.page) || 1, 1);
+      const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 100);
+      const search = (query.search || "").trim();
+      const roleFilter = (query.role || "").trim();
 
-    return { success: true, messageId: "N/A", id };
-  } catch (error) {
-    return { success: false, error: "Failed to create announcement" };
-  }
-});
+      const conditions = [];
+      if (roleFilter && roleFilter !== "all") {
+        conditions.push(eq(users.role, roleFilter));
+      }
+      if (search) {
+        const pattern = `%${search}%`;
+        conditions.push(
+          or(
+            ilike(users.email, pattern),
+            ilike(users.firstName, pattern),
+            ilike(users.lastName, pattern)
+          )
+        );
+      }
 
-/**
- * Get Announcement - Fetch a specific announcement
- * @route GET /announcements/{id}
- * @response { id: number, subject: string, body: string }
- */
-adminRoutes.get("/announcements/:id", async ({ params }) => {
-  const [announcement] = await db.select().from(announcements).where(eq(announcements.id, Number(params.id)));
+      const whereClause =
+        conditions.length > 0 ? and(...conditions) : undefined;
 
-  if (!announcement) {
-    return { success: false, error: "Announcement not found" };
-  }
+      const [rows, countRes] = await Promise.all([
+        db
+          .select({
+            id: users.id,
+            email: users.email,
+            firstName: users.firstName,
+            lastName: users.lastName,
+            role: users.role,
+            state: users.state,
+            country: users.country,
+            years_of_experience: users.years_of_experience,
+            createdAt: users.createdAt,
+          })
+          .from(users)
+          .where(whereClause)
+          .orderBy(desc(users.createdAt))
+          .limit(limit)
+          .offset((page - 1) * limit),
+        db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(users)
+          .where(whereClause),
+      ]);
 
-  return announcement;
-});
+      const total = countRes[0]?.count ?? 0;
 
-/**
- * Delete Announcement - Remove an announcement
- * @route DELETE /announcements/{id}
- * @response { success: boolean, message: string }
- */
-adminRoutes.delete("/announcements/:id", async ({ params }) => {
-  await db.delete(announcements).where(eq(announcements.id, Number(params.id)));
+      return {
+        success: true,
+        users: rows.map((u) => ({
+          ...u,
+          name: `${u.firstName} ${u.lastName}`.trim(),
+          userType: u.role,
+        })),
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      };
+    })
 
-  return { success: true, message: "Announcement deleted successfully" };
-});
+    .get("/users/:id", async ({ params, set }) => {
+      const user = await db.query.users.findFirst({
+        where: eq(users.id, params.id),
+      });
 
-// ==================== ADMIN SETTINGS ====================
+      if (!user) {
+        set.status = 404;
+        return { success: false, error: "User not found" };
+      }
 
-/**
- * Get System Stats - Fetch admin dashboard statistics
- * @route GET /stats
- * @response { totalUsers: number, activeApplicants: number, activeRecruiters: number }
- */
-adminRoutes.get("/stats", async () => {
-  const [totalUsers] = await db.select({ count: true }).from(users);
-  const [activeApplicants] = await db
-    .select({ count: true })
-    .from(users)
-    .where(eq(users.userType, "applicant"));
+      return {
+        success: true,
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        name: `${user.firstName} ${user.lastName}`.trim(),
+        role: user.role,
+        userType: user.role,
+        state: user.state,
+        country: user.country,
+        years_of_experience: user.years_of_experience,
+        createdAt: user.createdAt,
+      };
+    })
 
-  const [activeRecruiters] = await db
-    .select({ count: true })
-    .from(users)
-    .where(eq(users.userType, "recruiter"));
+    .put(
+      "/users/:id",
+      async ({ params, body, set }) => {
+        const updateFields: Partial<typeof users.$inferInsert> = {
+          updatedAt: new Date(),
+        };
+        if (body.firstName !== undefined) updateFields.firstName = body.firstName.trim();
+        if (body.lastName !== undefined) updateFields.lastName = body.lastName.trim();
+        if (body.role !== undefined) updateFields.role = body.role;
+        if (body.state !== undefined) updateFields.state = body.state;
+        if (body.country !== undefined) updateFields.country = body.country;
 
-  return {
-    totalUsers: Number(totalUsers[0].count),
-    activeApplicants: Number(activeApplicants[0].count),
-    activeRecruiters: Number(activeRecruiters[0].count),
-  };
-});
+        const [updated] = await db
+          .update(users)
+          .set(updateFields)
+          .where(eq(users.id, params.id))
+          .returning();
 
-/**
- * Update Admin Settings - Modify system configuration
- * @route PUT /settings
- * @body { siteTitle?: string, contactEmail?: string }
- * @response { success: boolean, message: string, data: object }
- */
-adminRoutes.put("/settings", async ({ body }) => {
-  // Placeholder for admin settings updates
-  return { success: true, message: "Settings updated successfully", data: body };
-});
+        if (!updated) {
+          set.status = 404;
+          return { success: false, error: "User not found" };
+        }
+
+        return {
+          success: true,
+          message: "User updated successfully",
+          data: {
+            id: updated.id,
+            email: updated.email,
+            firstName: updated.firstName,
+            lastName: updated.lastName,
+            role: updated.role,
+          },
+        };
+      },
+      {
+        body: t.Partial(
+          t.Object({
+            firstName: t.String(),
+            lastName: t.String(),
+            role: t.Union([
+              t.Literal("applicant"),
+              t.Literal("recruiter"),
+              t.Literal("admin"),
+            ]),
+            state: t.String(),
+            country: t.String(),
+          })
+        ),
+      }
+    )
+
+    .delete("/users/:id", async ({ params, user, set }) => {
+      if (params.id === user.sub) {
+        set.status = 400;
+        return { success: false, error: "You cannot delete your own admin account." };
+      }
+
+      const [deleted] = await db
+        .delete(users)
+        .where(eq(users.id, params.id))
+        .returning({ id: users.id });
+
+      if (!deleted) {
+        set.status = 404;
+        return { success: false, error: "User not found" };
+      }
+
+      return { success: true, message: "User deleted successfully" };
+    })
+
+    // ==================== EMAIL & ANNOUNCEMENTS ====================
+    .post(
+      "/emails/send",
+      async ({ body, set }) => {
+        try {
+          let targetEmail = body.email?.trim();
+          let firstName = body.firstName || "there";
+
+          if (body.recipientId) {
+            const targetUser = await db.query.users.findFirst({
+              where: eq(users.id, body.recipientId),
+            });
+            if (!targetUser) {
+              set.status = 404;
+              return { success: false, error: "Recipient user not found" };
+            }
+            targetEmail = targetUser.email;
+            firstName = targetUser.firstName;
+          }
+
+          if (!targetEmail) {
+            set.status = 400;
+            return { success: false, error: "Recipient email or user ID is required" };
+          }
+
+          const messageContent = body.message || body.body || "";
+          if (!body.subject?.trim() || !messageContent.trim()) {
+            set.status = 400;
+            return { success: false, error: "Subject and message body are required" };
+          }
+
+          const result = await sendAnnouncementEmail({
+            email: targetEmail,
+            firstName,
+            subject: body.subject.trim(),
+            message: messageContent,
+            heading: body.heading || body.subject,
+            buttonText: body.buttonText || "Visit MatchNexx",
+            buttonUrl: body.buttonUrl || "https://www.match-nexx.com",
+          });
+
+          if (!result.success) {
+            set.status = 500;
+            return { success: false, error: result.error || "Failed to send email" };
+          }
+
+          return { success: true, messageId: result.messageId, email: targetEmail };
+        } catch (error) {
+          set.status = 500;
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : "Failed to send email",
+          };
+        }
+      },
+      {
+        body: t.Object({
+          recipientId: t.Optional(t.String()),
+          email: t.Optional(t.String()),
+          firstName: t.Optional(t.String()),
+          subject: t.String(),
+          body: t.Optional(t.String()),
+          message: t.Optional(t.String()),
+          heading: t.Optional(t.String()),
+          buttonText: t.Optional(t.String()),
+          buttonUrl: t.Optional(t.String()),
+        }),
+      }
+    )
+
+    .post(
+      "/emails/bulk-send",
+      async ({ body, user, set }) => {
+        const messageText = body.message || body.body || "";
+        if (!body.subject?.trim() || !messageText.trim()) {
+          set.status = 400;
+          return { success: false, error: "Subject and message are required" };
+        }
+
+        const result = await sendBulkAnnouncement({
+          subject: body.subject.trim(),
+          message: messageText,
+          heading: body.heading || body.subject,
+          buttonText: body.buttonText || undefined,
+          buttonUrl: body.buttonUrl || undefined,
+        });
+
+        await db
+          .insert(announcements)
+          .values({
+            subject: body.subject.trim(),
+            heading: body.heading || body.subject,
+            body: messageText,
+            type: "standard",
+            buttonText: body.buttonText || null,
+            buttonUrl: body.buttonUrl || null,
+            sentCount: result.sent,
+            failedCount: result.failed,
+            createdBy: user.sub,
+          })
+          .catch(() => {});
+
+        return result;
+      },
+      {
+        body: t.Object({
+          subject: t.String(),
+          message: t.Optional(t.String()),
+          body: t.Optional(t.String()),
+          heading: t.Optional(t.String()),
+          buttonText: t.Optional(t.String()),
+          buttonUrl: t.Optional(t.String()),
+        }),
+      }
+    )
+
+    .post(
+      "/emails/holiday-announcement",
+      async ({ body, user, set }) => {
+        const messageText = body.message || body.body || "";
+        if (!body.subject?.trim() || !messageText.trim()) {
+          set.status = 400;
+          return { success: false, error: "Subject and message are required" };
+        }
+
+        const result = await sendHolidayAnnouncement({
+          subject: body.subject.trim(),
+          message: messageText,
+          heading: body.heading || body.subject,
+          buttonText: body.buttonText || undefined,
+          buttonUrl: body.buttonUrl || undefined,
+        });
+
+        await db
+          .insert(announcements)
+          .values({
+            subject: body.subject.trim(),
+            heading: body.heading || body.subject,
+            body: messageText,
+            type: "holiday",
+            buttonText: body.buttonText || null,
+            buttonUrl: body.buttonUrl || null,
+            sentCount: result.sent,
+            failedCount: result.failed,
+            createdBy: user.sub,
+          })
+          .catch(() => {});
+
+        return result;
+      },
+      {
+        body: t.Object({
+          subject: t.String(),
+          message: t.Optional(t.String()),
+          body: t.Optional(t.String()),
+          heading: t.Optional(t.String()),
+          buttonText: t.Optional(t.String()),
+          buttonUrl: t.Optional(t.String()),
+        }),
+      }
+    )
+
+    .post("/announcements/send", async ({ body, user, set }) => {
+      const b = body as {
+        subject?: string;
+        message?: string;
+        body?: string;
+        heading?: string;
+        buttonText?: string;
+        buttonUrl?: string;
+      };
+      const messageText = b.message || b.body || "";
+      if (!b.subject?.trim() || !messageText.trim()) {
+        set.status = 400;
+        return { success: false, error: "Subject and message are required" };
+      }
+      const result = await sendBulkAnnouncement({
+        subject: b.subject.trim(),
+        message: messageText,
+        heading: b.heading || b.subject,
+        buttonText: b.buttonText,
+        buttonUrl: b.buttonUrl,
+      });
+      await db
+        .insert(announcements)
+        .values({
+          subject: b.subject.trim(),
+          heading: b.heading || b.subject,
+          body: messageText,
+          type: "standard",
+          buttonText: b.buttonText || null,
+          buttonUrl: b.buttonUrl || null,
+          sentCount: result.sent,
+          failedCount: result.failed,
+          createdBy: user.sub,
+        })
+        .catch(() => {});
+      return result;
+    })
+
+    .post("/announcements/holiday", async ({ body, user, set }) => {
+      const b = body as {
+        subject?: string;
+        message?: string;
+        body?: string;
+        heading?: string;
+        buttonText?: string;
+        buttonUrl?: string;
+      };
+      const messageText = b.message || b.body || "";
+      if (!b.subject?.trim() || !messageText.trim()) {
+        set.status = 400;
+        return { success: false, error: "Subject and message are required" };
+      }
+      const result = await sendHolidayAnnouncement({
+        subject: b.subject.trim(),
+        message: messageText,
+        heading: b.heading || b.subject,
+        buttonText: b.buttonText,
+        buttonUrl: b.buttonUrl,
+      });
+      await db
+        .insert(announcements)
+        .values({
+          subject: b.subject.trim(),
+          heading: b.heading || b.subject,
+          body: messageText,
+          type: "holiday",
+          buttonText: b.buttonText || null,
+          buttonUrl: b.buttonUrl || null,
+          sentCount: result.sent,
+          failedCount: result.failed,
+          createdBy: user.sub,
+        })
+        .catch(() => {});
+      return result;
+    })
+
+    .get("/announcements", async () => {
+      const rows = await db
+        .select()
+        .from(announcements)
+        .orderBy(desc(announcements.createdAt))
+        .limit(50);
+      return { success: true, data: rows };
+    })
+
+    .post(
+      "/announcements/create",
+      async ({ body, user }) => {
+        const [created] = await db
+          .insert(announcements)
+          .values({
+            subject: body.subject,
+            body: body.body || "",
+            heading: body.heading || body.subject,
+            type: body.type || "standard",
+            createdBy: user.sub,
+          })
+          .returning();
+
+        return { success: true, data: created };
+      },
+      {
+        body: t.Object({
+          subject: t.String(),
+          body: t.Optional(t.String()),
+          heading: t.Optional(t.String()),
+          type: t.Optional(
+            t.Union([t.Literal("standard"), t.Literal("holiday")])
+          ),
+        }),
+      }
+    )
+
+    .delete("/announcements/:id", async ({ params }) => {
+      await db
+        .delete(announcements)
+        .where(eq(announcements.id, params.id));
+      return { success: true, message: "Announcement deleted successfully" };
+    })
+
+    .put("/settings", async ({ body }) => {
+      return {
+        success: true,
+        message: "Settings updated successfully",
+        data: body,
+      };
+    })
+);
 
 export default adminRoutes;

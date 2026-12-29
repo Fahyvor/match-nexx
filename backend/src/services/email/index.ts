@@ -1,7 +1,6 @@
 import { Elysia } from "elysia";
 import { bearer } from "@elysiajs/bearer";
-import { authMiddleware } from "../middlewares/auth";
-import emailService from "./email.ts";
+import emailService, { transporter, type BulkEmailOptions } from "../../utils/email";
 
 /**
  * Email Service Module - Centralized email handling service
@@ -55,7 +54,7 @@ emailServiceRoutes.post("/send", async ({ body, set }) => {
       return { success: false, error: "Missing required fields" };
     }
 
-    const result = await emailService.sendIndividualEmail({
+    const result = await emailService.sendAnnouncementEmail({
       email: request.email,
       subject: request.subject,
       message: request.message,
@@ -95,11 +94,13 @@ emailServiceRoutes.post("/bulk-send", async ({ body, set }) => {
  */
 emailServiceRoutes.post(
   "/holiday-announcement",
-  async ({ body, set }) => {
+  async ({ body }) => {
     try {
-      const result = await emailService.sendHolidayAnnouncement(body);
+      const result = await emailService.sendHolidayAnnouncement(
+        body as BulkEmailOptions
+      );
       return { success: result.success, total: result.total, sent: result.sent, failed: result.failed };
-    } catch (error) {
+    } catch {
       return { success: false, error: "Failed to send holiday announcement" };
     }
   }
@@ -108,11 +109,13 @@ emailServiceRoutes.post(
 /**
  * Newsletter Send - Send general newsletter emails
  */
-emailServiceRoutes.post("/newsletter", async ({ body, set }) => {
+emailServiceRoutes.post("/newsletter", async ({ body }) => {
   try {
-    const result = await emailService.sendNewsletter(body);
+    const result = await emailService.sendNewsletter(
+      body as BulkEmailOptions
+    );
     return { success: result.success, total: result.total, sent: result.sent, failed: result.failed };
-  } catch (error) {
+  } catch {
     return { success: false, error: "Failed to send newsletter" };
   }
 });
@@ -120,11 +123,13 @@ emailServiceRoutes.post("/newsletter", async ({ body, set }) => {
 /**
  * Password Reset Email - Send password reset instructions
  */
-emailServiceRoutes.post("/password-reset", async ({ body, set }) => {
+emailServiceRoutes.post("/password-reset", async ({ body }) => {
   try {
-    const result = await emailService.sendPasswordResetEmail(body);
+    const result = await emailService.sendPasswordResetEmail(
+      body as { email: string; firstName?: string; resetUrl: string }
+    );
     return { success: result.success, messageId: result.messageId, error: result.error };
-  } catch (error) {
+  } catch {
     return { success: false, error: "Failed to send password reset" };
   }
 });
@@ -134,17 +139,15 @@ emailServiceRoutes.post("/password-reset", async ({ body, set }) => {
  */
 emailServiceRoutes.post("/verify", async ({ set }) => {
   try {
-    const result = await transporter.verify((error) => {
-      if (error) {
-        set.status = 500;
-      } else {
-        console.log("Email server verified successfully");
-      }
-    });
-    
+    await transporter.verify();
+    console.log("Email server verified successfully");
     return { success: true, status: "ready", message: "SMTP connection verified" };
   } catch (error) {
-    return { success: false, error: "Failed to verify SMTP connection" };
+    set.status = 500;
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to verify SMTP connection",
+    };
   }
 });
 

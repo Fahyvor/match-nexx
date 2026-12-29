@@ -118,10 +118,28 @@ const app = new Elysia({ prefix: "/payments" })
       // POST /payments/cv/verify
       .post(
         "/verify",
-        async ({ user }) => {
+        async ({ user, body }) => {
           return paymentController.verifyCvPayment(
-            user.sub
+            user.sub,
+            body?.chargeId,
+            body?.checkoutId,
+            body?.productType
           );
+        },
+        {
+          body: t.Optional(
+            t.Object({
+              checkoutId: t.Optional(t.String()),
+              chargeId: t.Optional(t.String()),
+              productType: t.Optional(
+                t.Union([
+                  t.Literal("cv_builder"),
+                  t.Literal("cover_letter_monthly"),
+                  t.Literal("docx_unlock"),
+                ])
+              ),
+            })
+          ),
         }
       )
 
@@ -139,12 +157,118 @@ const app = new Elysia({ prefix: "/payments" })
       // Uses one of the 2 free downloads, or confirms paid access
       .post(
         "/consume-download",
-        async ({ user }) => {
+        async ({ user, body }) => {
           return paymentController.consumeCvDownload(
-            user.sub
+            user.sub,
+            body?.templateType || "professional"
           );
+        },
+        {
+          body: t.Optional(
+            t.Object({
+              templateType: t.Optional(
+                t.Union([t.Literal("professional"), t.Literal("academic")])
+              ),
+            })
+          ),
         }
       )
+  )
+
+  // =========================================================
+  // COVER LETTER PAYMENTS (₦1,000 / MONTH AFTER 1 FREE DOWNLOAD)
+  // =========================================================
+  .group("/cover-letter", (group) =>
+    group
+      .use(authMiddleware(["applicant", "admin", "recruiter"]))
+
+      .post("/initialize", async ({ user }) => {
+        return paymentController.initializeCoverLetterPayment(
+          user.sub,
+          user.email
+        );
+      })
+
+      .post(
+        "/verify",
+        async ({ user, body }) => {
+          return paymentController.verifyApplicantPayment(user.sub, {
+            checkoutId: body?.checkoutId,
+            chargeId: body?.chargeId,
+            productType: "cover_letter_monthly",
+          });
+        },
+        {
+          body: t.Optional(
+            t.Object({
+              checkoutId: t.Optional(t.String()),
+              chargeId: t.Optional(t.String()),
+            })
+          ),
+        }
+      )
+
+      .get("/status", async ({ user }) => {
+        return paymentController.getCoverLetterStatus(user.sub);
+      })
+
+      .post(
+        "/consume-download",
+        async ({ user, body }) => {
+          return paymentController.consumeCoverLetterDownload(user.sub, {
+            category: body?.category || "job",
+            documentId: body?.documentId,
+          });
+        },
+        {
+          body: t.Optional(
+            t.Object({
+              category: t.Optional(
+                t.Union([t.Literal("job"), t.Literal("scholarship")])
+              ),
+              documentId: t.Optional(t.String()),
+            })
+          ),
+        }
+      )
+  )
+
+  // =========================================================
+  // EDITABLE .DOCX DOWNLOAD UNLOCK (₦5,000)
+  // =========================================================
+  .group("/docx", (group) =>
+    group
+      .use(authMiddleware(["applicant", "admin", "recruiter"]))
+
+      .post("/initialize", async ({ user }) => {
+        return paymentController.initializeDocxPayment(
+          user.sub,
+          user.email
+        );
+      })
+
+      .post(
+        "/verify",
+        async ({ user, body }) => {
+          return paymentController.verifyApplicantPayment(user.sub, {
+            checkoutId: body?.checkoutId,
+            chargeId: body?.chargeId,
+            productType: "docx_unlock",
+          });
+        },
+        {
+          body: t.Optional(
+            t.Object({
+              checkoutId: t.Optional(t.String()),
+              chargeId: t.Optional(t.String()),
+            })
+          ),
+        }
+      )
+
+      .get("/status", async ({ user }) => {
+        return paymentController.getDocxStatus(user.sub);
+      })
   )
 
   // =========================================================

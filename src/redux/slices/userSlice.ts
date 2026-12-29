@@ -10,7 +10,7 @@ interface User {
   country: string;
   years_of_experience: string;
   address: string;
-  role: 'applicant' | 'recruiter';
+  role: 'applicant' | 'recruiter' | 'admin';
   createdAt: string;
   profileCompletion: {
     missing: string[];

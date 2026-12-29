@@ -12,8 +12,9 @@ import jobRoutes from "./routes/jobs";
 import applicantRoutes from "./routes/applicants";
 import recruiterRoutes from "./routes/recruiters";
 import cvRoutes from "./routes/cv";
+import coverLetterRoutes from "./routes/coverLetters";
 import paymentRoutes from "./routes/payment";
-import adminRoutes from "./routes/admin"
+import adminRoutes from "./routes/admin";
 import emailService from "./utils/email"
 
 const PORT = Number(process.env.PORT || 3000);
@@ -37,6 +38,7 @@ const app = new Elysia()
       .use(applicantRoutes)
       .use(recruiterRoutes)
       .use(cvRoutes)
+      .use(coverLetterRoutes)
       .use(paymentRoutes)
       .use(adminRoutes)
   );

@@ -1,10 +1,7 @@
 import nodemailer from "nodemailer";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import fs from "node:fs";
 import { db } from "../db/db";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 /**
  * Email Service Module - Handles all email sending functionality
@@ -35,7 +32,7 @@ const SMTP_PASSWORD = stripQuotes(process.env.SMTP_PASSWORD || "");
 const EMAIL_FROM = process.env.EMAIL_FROM || SMTP_USER;
 // const CONTACT_EMAIL = stripQuotes(process.env.CONTACT_EMAIL || "admin@match-nexx.com");
 
-const transporter = nodemailer.createTransport({
+export const transporter = nodemailer.createTransport({
   host: SMTP_HOST,
   port: SMTP_PORT,
   secure: SMTP_PORT === 465,
@@ -76,7 +73,7 @@ export async function sendIndividualEmail({
   email: string;
   subject: string;
   body: string;
-}): Promise<{ success: boolean; messageId?: string }> {
+}): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
     const info = await transporter.sendMail({
       from: EMAIL_FROM,
@@ -87,7 +84,10 @@ export async function sendIndividualEmail({
 
     return { success: true, messageId: info.messageId };
   } catch (error) {
-    return { success: false, error: "Failed to send individual email" };
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to send individual email",
+    };
   }
 }
 
@@ -103,14 +103,12 @@ export async function sendAnnouncementEmail({
   buttonText,
   buttonUrl,
   bannerPath,
-}: EmailOptions): Promise<{ success: boolean; messageId?: string }> {
+}: EmailOptions): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
     const safeName = escapeHtml(firstName || "there");
-    const safeSubject = escapeHtml(subject);
     const safeHeading = escapeHtml(heading || subject);
     const safeMessage = escapeHtml(message);
 
-    // Button HTML if provided
     let safeButton = "";
     if (buttonText && buttonUrl) {
       const parsedUrl = new URL(buttonUrl);
@@ -122,44 +120,55 @@ export async function sendAnnouncementEmail({
         <div style="text-align:center;margin:28px 0;">
           <a
             href="${escapeHtml(parsedUrl.toString())}"
-            style="background:#d9a75a;color:#040b1c;padding:14px 26px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;"
+            style="background:#00E5FF;color:#040b1c;padding:14px 26px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;"
           >
             ${escapeHtml(buttonText)}
           </a>
         </div>`;
     }
 
-    // Banner path
-    const resolvedBannerPath = bannerPath || path.join(process.cwd(), "public/assets/match-nexx-holiday-banner.jpg");
+    const resolvedBannerPath =
+      bannerPath || path.join(process.cwd(), "public/assets/match-nexx-holiday-banner.jpg");
+    const hasBanner = fs.existsSync(resolvedBannerPath);
     const bannerCid = "match-nexx-holiday-banner";
+
+    const headerHtml = hasBanner
+      ? `<img
+            src="cid:${bannerCid}"
+            alt="${escapeHtml(heading || subject)}"
+            style="display:block;width:100%;height:auto;border:0;"
+          />`
+      : `<div style="background:linear-gradient(90deg,#00E5FF,#FF0055);padding:18px 24px;text-align:left;">
+           <strong style="font-size:18px;letter-spacing:2px;color:#040b1c;font-family:monospace;">MATCH.NEXX</strong>
+         </div>`;
 
     const info = await transporter.sendMail({
       from: EMAIL_FROM,
       to: email,
       subject: `${subject} | MatchNexx`,
-      attachments: [
-        {
-          filename: "match-nexx-holiday-banner.jpg",
-          path: resolvedBannerPath,
-          cid: bannerCid,
-        },
-      ],
+      ...(hasBanner
+        ? {
+            attachments: [
+              {
+                filename: "match-nexx-holiday-banner.jpg",
+                path: resolvedBannerPath,
+                cid: bannerCid,
+              },
+            ],
+          }
+        : {}),
       html: `
         <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#040b1c;color:#f4ebd9;border-radius:12px;overflow:hidden;">
-          <img
-            src="cid:${bannerCid}"
-            alt="${escapeHtml(heading || subject)}"
-            style="display:block;width:100%;height:auto;border:0;"
-          />
+          ${headerHtml}
           <div style="padding:28px 24px;">
-            <h2 style="margin:0 0 14px;color:#e5b869;font-weight:600;">${safeHeading}</h2>
+            <h2 style="margin:0 0 14px;color:#00E5FF;font-weight:600;">${safeHeading}</h2>
             <p style="margin:0 0 14px;color:#f4ebd9;">Hi ${safeName},</p>
             <p style="margin:0 0 18px;line-height:1.7;white-space:pre-line;color:#d6dde8;">${safeMessage}</p>
             ${safeButton}
             <p style="margin:24px 0 0;color:#b8c2d1;font-size:14px;">
               Best regards,<br />
               <strong style="color:#f4ebd9;">The MatchNexx Team</strong><br />
-              <a href="https://www.match-nexx.com" style="color:#e5b869;text-decoration:none;">www.match-nexx.com</a>
+              <a href="https://www.match-nexx.com" style="color:#00E5FF;text-decoration:none;">www.match-nexx.com</a>
             </p>
           </div>
         </div>
@@ -168,7 +177,10 @@ export async function sendAnnouncementEmail({
 
     return { success: true, messageId: info.messageId };
   } catch (error) {
-    return { success: false, error: "Failed to send announcement email" };
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to send announcement email",
+    };
   }
 }
 
@@ -181,7 +193,7 @@ export async function sendBulkAnnouncement({
   heading,
   buttonText,
   buttonUrl,
-}: BulkEmailOptions): Promise<{ success: boolean; total: number; sent: number; failed: number }> {
+}: BulkEmailOptions): Promise<{ success: boolean; total: number; sent: number; failed: number; error?: string }> {
   try {
     const recipients = await db.query.users.findMany({
       where: (u, { and, isNotNull, ne }) =>
@@ -198,9 +210,9 @@ export async function sendBulkAnnouncement({
 
     for (let i = 0; i < recipients.length; i += batchSize) {
       const batch = recipients.slice(i, i + batchSize);
-      await Promise.all(
-        batch.map((user) => {
-          return sendAnnouncementEmail({
+      const results = await Promise.all(
+        batch.map((user) =>
+          sendAnnouncementEmail({
             email: user.email,
             firstName: user.firstName ?? undefined,
             subject,
@@ -208,16 +220,24 @@ export async function sendBulkAnnouncement({
             heading,
             buttonText,
             buttonUrl,
-          }).catch(() => {
-            failed++;
-          });
-        })
+          })
+        )
       );
+      for (const res of results) {
+        if (res.success) sent++;
+        else failed++;
+      }
     }
 
     return { success: true, total: recipients.length, sent, failed };
   } catch (error) {
-    return { success: false, error: "Failed to send bulk announcements", total: 0, sent: 0, failed: 0 };
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to send bulk announcements",
+      total: 0,
+      sent: 0,
+      failed: 0,
+    };
   }
 }
 
@@ -251,7 +271,7 @@ export async function sendPasswordResetEmail({
   email: string;
   firstName?: string;
   resetUrl: string;
-}): Promise<{ success: boolean; messageId?: string }> {
+}): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
     const info = await transporter.sendMail({
       from: EMAIL_FROM,
@@ -273,7 +293,10 @@ export async function sendPasswordResetEmail({
 
     return { success: true, messageId: info.messageId };
   } catch (error) {
-    return { success: false, error: "Failed to send password reset email" };
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to send password reset email",
+    };
   }
 }
 
@@ -290,29 +313,33 @@ export async function sendContactEmail({
   email: string;
   subject: string;
   message: string;
-}): Promise<{ success: boolean; messageId?: string }> {
+}): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
     const info = await transporter.sendMail({
       from: EMAIL_FROM,
       to: recipientEmail,
       replyTo: name.includes("@") ? name : undefined,
       subject: `MatchNexx Contact ${subject}`,
-      text: `New MatchNexx Contact Form Submission\n\nName: ${escapeHtml(name)}\nEmail: ${escapeHtml(email)}\nSubject: ${escapeHtml(subject)}\n\nMessage:\n${message}\n--------------------------------This message was submitted through the MatchNexx contact form.`,
+      text: `New MatchNexx Contact Form Submission\n\nName: ${name}\nEmail: ${recipientEmail}\nSubject: ${subject}\n\nMessage:\n${message}\n--------------------------------This message was submitted through the MatchNexx contact form.`,
       html: `
         <div style="max-width:650px;margin:auto;background:#ffffff;padding:30px;border-radius:10px;border:1px solid #eeeeee;box-shadow:0 2px 4px rgba(0,0,0,0.1)">
           <h2 style="margin-top:0;margin-bottom:24px;">New Contact Form Submission</h2>
           <div style="margin-bottom:20px;"><strong>Name:</strong><p style="margin:5px 0;white-space:pre-wrap;">${escapeHtml(name)}</p></div>
-          <div style="margin-bottom:20px;"><strong>Email:</strong><p style="margin:5px 0;white-space:pre-wrap;">${escapeHtml(email)}</p></div>
+          <div style="margin-bottom:20px;"><strong>Email:</strong><p style="margin:5px 0;white-space:pre-wrap;">${escapeHtml(recipientEmail)}</p></div>
           <div style="margin-bottom:20px;"><strong>Subject:</strong><p style="margin:5px 0;white-space:pre-wrap;">${escapeHtml(subject)}</p></div>
+          <div style="margin-bottom:20px;"><strong>Message:</strong><p style="margin:5px 0;white-space:pre-wrap;">${escapeHtml(message)}</p></div>
           <hr style="margin:30px 0;border:none;border-top:1px solid #eeeeee" />
           <p style="font-size:12px;color:#777;margin:0;">This message was submitted through the MatchNexx contact form.</p>
         </div>
-      `
+      `,
     });
 
     return { success: true, messageId: info.messageId };
   } catch (error) {
-    return { success: false, error: "Failed to send contact email" };
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to send contact email",
+    };
   }
 }
 
@@ -321,11 +348,11 @@ export async function sendContactEmail({
  */
 export async function sendNewsletter({
   subject,
-  body,
+  message,
 }: BulkEmailOptions): Promise<{ success: boolean; total: number; sent: number; failed: number }> {
   return await sendBulkAnnouncement({
     subject,
-    message: body,
+    message,
     heading: "MatchNexx Newsletter",
     buttonText: "Learn More",
     buttonUrl: "https://www.match-nexx.com",

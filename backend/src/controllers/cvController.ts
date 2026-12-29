@@ -3,6 +3,8 @@ import { applicants, experiences, educations, skills, projects, cvs, users } fro
 import { eq } from "drizzle-orm";
 import { AIService } from "../services/AIService";
 import { extractTextFromFile } from "../utils/fileTextExtractor";
+import { buildCvDocx, type CvDocxInput } from "../utils/docxGenerator";
+import { DOCX_PAYMENT_AMOUNT, recordDownloadEvent } from "./paymentController";
 
 interface ExperienceInput {
   company: string;
@@ -386,6 +388,80 @@ export const cvController = {
         success: false,
         message: e instanceof Error ? e.message : "Failed to improve work experience",
       };
+    }
+  },
+
+  exportDocx: async (userId: string, body: CvDocxInput): Promise<Response> => {
+    try {
+      let applicant = await db.query.applicants.findFirst({
+        where: eq(applicants.userId, userId),
+      });
+
+      if (!applicant) {
+        const [created] = await db
+          .insert(applicants)
+          .values({ userId })
+          .returning();
+        applicant = created;
+      }
+
+      if (applicant.hasPaidDocx !== true) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            requiresPayment: true,
+            paymentType: "docx_unlock",
+            amount: DOCX_PAYMENT_AMOUNT,
+            currency: "NGN",
+            message: `Unlock editable .docx downloads for ₦${DOCX_PAYMENT_AMOUNT.toLocaleString()}.`,
+          }),
+          {
+            status: 402,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
+      }
+
+      const templateCategory =
+        body.templateType === "academic" ? "academic" : "professional";
+      const buffer = buildCvDocx(body);
+
+      await recordDownloadEvent({
+        userId,
+        applicantId: applicant.id,
+        documentType: "cv",
+        format: "docx",
+        category: templateCategory,
+        isFree: false,
+        accessTier: "docx_paid",
+      });
+
+      const first = body.personalInfo?.firstName || "";
+      const last = body.personalInfo?.lastName || "resume";
+      const slug = `${first}-${last}`.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "resume";
+      const filename = `${slug}-${templateCategory === "academic" ? "Academic" : "Industry"}-CV.docx`;
+
+      return new Response(new Uint8Array(buffer), {
+        status: 200,
+        headers: {
+          "Content-Type":
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "Content-Disposition": `attachment; filename="${filename}"`,
+        },
+      });
+    } catch (e: unknown) {
+      console.error("cvController.exportDocx error:", e);
+      return new Response(
+        JSON.stringify({
+          success: false,
+          message:
+            e instanceof Error ? e.message : "Failed to generate CV .docx file",
+        }),
+        {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
     }
   },
 };

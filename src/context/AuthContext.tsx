@@ -1,5 +1,8 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import { useSelector, useDispatch } from 'react-redux';
 import type { UserRole } from '../types/auth';
+import type { RootState } from '../redux/store';
+import { clearUser } from '../redux/slices/userSlice';
 
 export interface AuthUser {
   id?: string;
@@ -18,13 +21,14 @@ interface AuthContextType {
   logout: () => Promise<void>;
 }
 
-export const AuthContext = createContext<AuthContextType>({
+const AuthContext = createContext<AuthContextType>({
   user: null,
   token: null,
   isAuthenticated: false,
   logout: async () => {},
 });
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   return useContext(AuthContext);
 }
@@ -65,22 +69,37 @@ function loadStoredAuth(): { user: AuthUser | null; token: string | null } {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [initial] = useState(loadStoredAuth);
-  const [user, setUser] = useState<AuthUser | null>(initial.user);
-  const [token, setToken] = useState<string | null>(initial.token);
+  const dispatch = useDispatch();
+  const reduxAuth = useSelector((state: RootState) => state.user);
+  const [stored, setStored] = useState(loadStoredAuth);
+
+  // Keep local auth snapshot synced whenever Redux auth state changes (login/register/logout)
+  useEffect(() => {
+    if (reduxAuth.isAuthenticated && reduxAuth.token && reduxAuth.user) {
+      setStored({
+        user: reduxAuth.user as unknown as AuthUser,
+        token: reduxAuth.token,
+      });
+    } else {
+      setStored(loadStoredAuth());
+    }
+  }, [reduxAuth.isAuthenticated, reduxAuth.token, reduxAuth.user]);
+
+  const user = (reduxAuth.user as unknown as AuthUser) || stored.user;
+  const token = reduxAuth.token || stored.token;
   const isAuthenticated = Boolean(token && user);
 
   const logout = async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await fetch('/api/auth/user/logout', { method: 'POST' });
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       sessionStorage.removeItem('auth');
-      setUser(null);
-      setToken(null);
+      dispatch(clearUser());
+      setStored({ user: null, token: null });
     }
   };
 

@@ -187,7 +187,12 @@ class ApiClient {
       const data = sessionStorage.getItem('auth');
       if (data) {
         const { token } = JSON.parse(data);
-        config.headers.Authorization = `Bearer ${token}`;
+        if (token) config.headers.Authorization = `Bearer ${token}`;
+      } else {
+        const fallbackToken = localStorage.getItem('token');
+        if (fallbackToken) {
+          config.headers.Authorization = `Bearer ${fallbackToken}`;
+        }
       }
       return config;
     });
@@ -197,7 +202,10 @@ class ApiClient {
       (error: AxiosError) => {
         if (error.response?.status === 401) {
           sessionStorage.removeItem('auth');
-          window.location.href = '/login';
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          const isAdminRoute = window.location.pathname.startsWith('/admin');
+          window.location.href = isAdminRoute ? '/admin/login' : '/login';
         }
         return Promise.reject(error);
       },
@@ -342,6 +350,84 @@ class ApiClient {
       company?: string;
       description: string;
     }) => this.client.post('/cv/improve-experience', data),
+
+    exportDocx: (data: Record<string, unknown>) =>
+      this.client.post('/cv/export-docx', data, {
+        responseType: 'blob',
+      }) as Promise<Blob>,
+  };
+
+  // Cover Letter endpoints
+  coverLetters = {
+    list: () => this.client.get('/cover-letters'),
+
+    get: (id: string) => this.client.get(`/cover-letters/${id}`),
+
+    create: (data: {
+      category: 'job' | 'scholarship';
+      title?: string;
+      senderName: string;
+      senderEmail?: string;
+      senderPhone?: string;
+      senderAddress?: string;
+      recipientName?: string;
+      recipientTitle?: string;
+      organization?: string;
+      targetRoleOrProgram?: string;
+      contextInput?: string;
+      tone?: string;
+      subjectLine?: string;
+      content: string;
+      metadata?: Record<string, unknown>;
+    }) => this.client.post('/cover-letters', data),
+
+    update: (id: string, data: Record<string, unknown>) =>
+      this.client.put(`/cover-letters/${id}`, data),
+
+    delete: (id: string) => this.client.delete(`/cover-letters/${id}`),
+
+    generate: (data: {
+      category: 'job' | 'scholarship';
+      applicantName: string;
+      recipientName?: string;
+      recipientTitle?: string;
+      organization: string;
+      targetRoleOrProgram: string;
+      contextInput?: string;
+      tone?: string;
+      skills?: string[];
+      experienceSummary?: string;
+      educationSummary?: string;
+      academicBackground?: string;
+      researchInterests?: string;
+      keyAchievements?: string;
+    }) => this.client.post('/cover-letters/generate', data),
+
+    improve: (data: {
+      category: 'job' | 'scholarship';
+      currentContent: string;
+      instruction?: string;
+      targetRoleOrProgram?: string;
+      organization?: string;
+    }) => this.client.post('/cover-letters/improve', data),
+
+    exportDocx: (data: {
+      documentId?: string;
+      category: 'job' | 'scholarship';
+      senderName: string;
+      senderEmail?: string;
+      senderPhone?: string;
+      senderAddress?: string;
+      recipientName?: string;
+      recipientTitle?: string;
+      organization?: string;
+      targetRoleOrProgram?: string;
+      subjectLine?: string;
+      content: string;
+    }) =>
+      this.client.post('/cover-letters/export-docx', data, {
+        responseType: 'blob',
+      }) as Promise<Blob>,
   };
 
   // Payment endpoints
@@ -349,13 +435,11 @@ class ApiClient {
     initializeSubscription: (plan: 'monthly' | 'yearly') =>
       this.client.post('/payments/cv/initialize', { plan }),
 
-    // verifyPayment: async (data: { checkoutId: string; chargeId?: string }) => {
-    //   const response = await axios.post("/api/payments/cv/verify", data);
-    //   return response.data;
-    // },
-
-    verifyPayment: (data: {checkoutId: string; chargeId?: string;}) =>
-      this.client.post('/payments/cv/verify', data),
+    verifyPayment: (data: {
+      checkoutId: string;
+      chargeId?: string;
+      productType?: 'cv_builder' | 'cover_letter_monthly' | 'docx_unlock';
+    }) => this.client.post('/payments/cv/verify', data),
 
     activateSubscription: (plan: 'monthly' | 'yearly' = 'monthly') =>
       this.client.post('/payments/recruiter/activate', { plan }),
@@ -372,8 +456,86 @@ class ApiClient {
     getCvStatus: () =>
       this.client.get('/payments/cv/status'),
 
-    consumeCvDownload: () =>
-      this.client.post('/payments/cv/consume-download'),
+    consumeCvDownload: (templateType: 'professional' | 'academic' = 'professional') =>
+      this.client.post('/payments/cv/consume-download', { templateType }),
+
+    initializeCoverLetterPayment: () =>
+      this.client.post('/payments/cover-letter/initialize'),
+
+    verifyCoverLetterPayment: (data?: { checkoutId?: string; chargeId?: string }) =>
+      this.client.post('/payments/cover-letter/verify', data || {}),
+
+    getCoverLetterStatus: () =>
+      this.client.get('/payments/cover-letter/status'),
+
+    consumeCoverLetterDownload: (data?: {
+      category?: 'job' | 'scholarship';
+      documentId?: string;
+    }) => this.client.post('/payments/cover-letter/consume-download', data || {}),
+
+    initializeDocxPayment: () =>
+      this.client.post('/payments/docx/initialize'),
+
+    verifyDocxPayment: (data?: { checkoutId?: string; chargeId?: string }) =>
+      this.client.post('/payments/docx/verify', data || {}),
+
+    getDocxStatus: () =>
+      this.client.get('/payments/docx/status'),
+  };
+
+  // Admin endpoints
+  admin = {
+    getStats: () => this.client.get('/admin/stats'),
+
+    getDownloadAnalytics: (days = 14) =>
+      this.client.get(`/admin/analytics/downloads?days=${days}`),
+
+    getUsers: (params?: { page?: number; limit?: number; search?: string; role?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      if (params?.search) qs.set('search', params.search);
+      if (params?.role) qs.set('role', params.role);
+      return this.client.get(`/admin/users?${qs.toString()}`);
+    },
+
+    updateUser: (
+      id: string,
+      data: { firstName?: string; lastName?: string; role?: 'applicant' | 'recruiter' | 'admin' }
+    ) => this.client.put(`/admin/users/${id}`, data),
+
+    deleteUser: (id: string) => this.client.delete(`/admin/users/${id}`),
+
+    sendIndividualEmail: (data: {
+      recipientId?: string;
+      email?: string;
+      subject: string;
+      message: string;
+      heading?: string;
+      buttonText?: string;
+      buttonUrl?: string;
+    }) => this.client.post('/admin/emails/send', data),
+
+    sendBulkAnnouncement: (data: {
+      subject: string;
+      message: string;
+      heading?: string;
+      buttonText?: string;
+      buttonUrl?: string;
+    }) => this.client.post('/admin/emails/bulk-send', data),
+
+    sendHolidayAnnouncement: (data: {
+      subject: string;
+      message: string;
+      heading?: string;
+      buttonText?: string;
+      buttonUrl?: string;
+    }) => this.client.post('/admin/emails/holiday-announcement', data),
+
+    getAnnouncements: () => this.client.get('/admin/announcements'),
+
+    deleteAnnouncement: (id: string) =>
+      this.client.delete(`/admin/announcements/${id}`),
   };
 }
 

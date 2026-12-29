@@ -57,6 +57,31 @@ export interface ImproveExperienceInput {
   description: string;
 }
 
+export interface GenerateCoverLetterInput {
+  category: "job" | "scholarship";
+  applicantName: string;
+  recipientName?: string;
+  recipientTitle?: string;
+  organization: string;
+  targetRoleOrProgram: string;
+  contextInput?: string;
+  tone?: string;
+  skills?: string[];
+  experienceSummary?: string;
+  educationSummary?: string;
+  academicBackground?: string;
+  researchInterests?: string;
+  keyAchievements?: string;
+}
+
+export interface ImproveCoverLetterInput {
+  category: "job" | "scholarship";
+  currentContent: string;
+  instruction?: string;
+  targetRoleOrProgram?: string;
+  organization?: string;
+}
+
 export interface ParsedCVData {
   personalInfo: {
     firstName?: string;
@@ -433,26 +458,23 @@ export const AIService = {
     try {
       const experienceText = experience.length
         ? experience
-            .map(
-              (exp) =>
-                `${exp.role || "Role not specified"} at ${
-                  exp.company || "Company not specified"
-                } (${exp.startDate || "N/A"} - ${
-                  exp.isCurrent ? "Present" : exp.endDate || "N/A"
-                })${exp.description ? `: ${exp.description}` : ""}`
-            )
-            .join("\n")
+          .map(
+            (exp) =>
+              `${exp.role || "Role not specified"} at ${exp.company || "Company not specified"
+              } (${exp.startDate || "N/A"} - ${exp.isCurrent ? "Present" : exp.endDate || "N/A"
+              })${exp.description ? `: ${exp.description}` : ""}`
+          )
+          .join("\n")
         : "No work experience listed.";
 
       const educationText = education.length
         ? education
-            .map(
-              (edu) =>
-                `${edu.degree || ""} ${edu.department ? `in ${edu.department}` : ""} at ${
-                  edu.institution || "Institution not specified"
+          .map(
+            (edu) =>
+              `${edu.degree || ""} ${edu.department ? `in ${edu.department}` : ""} at ${edu.institution || "Institution not specified"
                 } (${edu.startDate || "N/A"} - ${edu.endDate || "N/A"})`.trim()
-            )
-            .join("\n")
+          )
+          .join("\n")
         : "No education listed.";
 
       const prompt = `
@@ -508,14 +530,12 @@ ${educationText}
       const latestCompany = experience[0]?.company;
 
       if (latestRole && latestCompany) {
-        return `${role || latestRole} with hands-on experience at ${latestCompany}. Skilled in ${
-          topSkills || "relevant professional skills"
-        }. Committed to delivering high-quality results and continuously developing professionally.`;
+        return `${role || latestRole} with hands-on experience at ${latestCompany}. Skilled in ${topSkills || "relevant professional skills"
+          }. Committed to delivering high-quality results and continuously developing professionally.`;
       }
 
-      return `${role || "Motivated professional"} skilled in ${
-        topSkills || "a range of technical and professional skills"
-      }. Eager to contribute effectively and grow within a dynamic organization.`;
+      return `${role || "Motivated professional"} skilled in ${topSkills || "a range of technical and professional skills"
+        }. Eager to contribute effectively and grow within a dynamic organization.`;
     }
   },
 
@@ -846,6 +866,217 @@ Requirements:
           return `• ${formattedLine}`;
         })
         .join("\n");
+    }
+  },
+
+  /**
+   * Generate a tailored AI Cover Letter for either:
+   * - Job Applications ('job')
+   * - Student Scholarship / Academic Admissions ('scholarship')
+   */
+  generateCoverLetter: async (
+    input: GenerateCoverLetterInput
+  ): Promise<{ subjectLine: string; content: string }> => {
+    const isScholarship = input.category === "scholarship";
+    const recipient =
+      input.recipientName?.trim() ||
+      (isScholarship ? "Scholarship Selection Committee" : "Hiring Manager");
+    const org = input.organization?.trim() || (isScholarship ? "the Selection Committee" : "your organization");
+    const target = input.targetRoleOrProgram?.trim() || (isScholarship ? "Scholarship Program" : "the advertised position");
+    const tone = input.tone?.trim() || (isScholarship ? "Academic & Persuasive" : "Professional & Confident");
+
+    try {
+      const prompt = isScholarship
+        ? `
+You are an expert academic advisor and scholarship application coach.
+Write a compelling, authentic, high-impact Student Scholarship Cover Letter / Motivation Letter.
+
+Return ONLY valid JSON matching EXACTLY this structure:
+{
+  "subjectLine": "Application for [Scholarship / Program Name]",
+  "content": "Full cover letter body starting with salutation (e.g. Dear Scholarship Selection Committee,) through sign-off (e.g. Sincerely,\\n[Applicant Name]). Separate paragraphs with double newlines (\\n\\n)."
+}
+
+Applicant Profile:
+- Applicant Name: ${input.applicantName || "Applicant"}
+- Scholarship / Fellowship / Program: ${target}
+- University / Funding Organization: ${org}
+- Addressed To: ${recipient}${input.recipientTitle ? ` (${input.recipientTitle})` : ""}
+- Tone: ${tone}
+- Academic Background / CGPA: ${input.academicBackground || input.educationSummary || "Not specified"}
+- Research Interests / Focus Area: ${input.researchInterests || "Not specified"}
+- Academic Achievements / Leadership / Experience: ${input.keyAchievements || input.experienceSummary || "Not specified"}
+- Key Skills: ${input.skills?.length ? input.skills.join(", ") : "Analytical, research, and communication skills"}
+- Scholarship Prompt / Applicant Motivation Notes:
+"""
+${input.contextInput || "Applying for scholarship funding to pursue academic excellence and create measurable impact."}
+"""
+
+Requirements:
+1. Length: 350 to 500 words across 4 cohesive paragraphs (Introduction & Motivation, Academic & Research Readiness, Leadership/Community Impact & Alignment with Scholarship Mission, Future Vision & Conclusion).
+2. Clearly connect the applicant's academic background, goals, and achievements to ${target} at ${org}.
+3. Do NOT fabricate GPAs, publications, awards, or degrees not supplied above.
+4. Keep the writing natural, persuasive, formal, and completely editable.
+5. Return ONLY raw JSON without markdown fences.
+`.trim()
+        : `
+You are an executive career strategist and ATS-optimization cover letter writer.
+Write a compelling, personalized Job Application Cover Letter.
+
+Return ONLY valid JSON matching EXACTLY this structure:
+{
+  "subjectLine": "Application for [Role Title] - [Applicant Name]",
+  "content": "Full cover letter body starting with salutation (e.g. Dear Hiring Manager,) through sign-off (e.g. Sincerely,\\n[Applicant Name]). Separate paragraphs with double newlines (\\n\\n)."
+}
+
+Candidate Profile:
+- Candidate Name: ${input.applicantName || "Candidate"}
+- Target Role: ${target}
+- Company / Organization: ${org}
+- Addressed To: ${recipient}${input.recipientTitle ? ` (${input.recipientTitle})` : ""}
+- Tone: ${tone}
+- Key Skills: ${input.skills?.length ? input.skills.join(", ") : "Relevant technical and professional skills"}
+- Work Experience & Achievements: ${input.experienceSummary || input.keyAchievements || "Relevant professional experience"}
+- Education: ${input.educationSummary || "Not specified"}
+- Job Description / Role Context:
+"""
+${input.contextInput || `Applying for the ${target} position at ${org}.`}
+"""
+
+Requirements:
+1. Length: 300 to 420 words across 4 crisp paragraphs (Strong Opening Hook, Relevant Impact & Technical/Professional Alignment, Cultural/Company Fit & Value Proposition, Confident Closing Call-to-Action).
+2. Naturally incorporate relevant keywords from the job description so it performs strongly with both ATS and human hiring managers.
+3. Do NOT fabricate employment history, metrics, or credentials not provided.
+4. Return ONLY raw JSON without markdown fences.
+`.trim();
+
+      const text = await callGemini(prompt, {
+        temperature: 0.45,
+        maxTokens: 1600,
+        jsonMode: true,
+        timeoutMs: 22000,
+        op: "generateCoverLetter",
+      });
+
+      const cleaned = text
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/```$/i, "")
+        .trim();
+
+      const parsed = JSON.parse(cleaned) as { subjectLine?: string; content?: string };
+      if (parsed && parsed.content && parsed.content.trim()) {
+        return {
+          subjectLine:
+            parsed.subjectLine?.trim() ||
+            (isScholarship
+              ? `Application for ${target} – ${input.applicantName}`
+              : `Application for ${target} – ${input.applicantName}`),
+          content: parsed.content.trim(),
+        };
+      }
+      throw new Error("Empty cover letter from AI");
+    } catch (e) {
+      console.warn("AIService.generateCoverLetter AI call failed, using structured template fallback:", e);
+
+      const applicant = input.applicantName?.trim() || "Applicant";
+      const skillsText = input.skills?.length
+        ? input.skills.slice(0, 6).join(", ")
+        : isScholarship
+          ? "research methodology, critical analysis, and academic writing"
+          : "problem-solving, cross-functional collaboration, and technical delivery";
+
+      if (isScholarship) {
+        const subjectLine = `Application for ${target} – ${applicant}`;
+        const acadLine = input.academicBackground || input.educationSummary;
+        const notesLine = input.contextInput?.trim();
+        const achLine = input.keyAchievements || input.experienceSummary;
+
+        const content = [
+          `Dear ${recipient},`,
+          `I am writing to express my enthusiastic application for the ${target} at ${org}. Driven by a strong commitment to academic excellence and meaningful societal impact, I am eager to advance my studies and contribute to a dynamic scholarly community.`,
+          `${acadLine
+            ? `My academic foundation—including ${acadLine}—has equipped me with rigorous analytical grounding and discipline.`
+            : `Throughout my academic journey, I have demonstrated dedication, intellectual curiosity, and strong scholarly discipline.`
+          } ${input.researchInterests
+            ? `My primary research interests focus on ${input.researchInterests}, which aligns closely with the academic strengths and mission of ${org}.`
+            : `I have built solid capabilities in ${skillsText}, preparing me to thrive in an intensive academic program.`
+          }`,
+          `${achLine
+            ? `Beyond coursework, my experience includes ${achLine}.`
+            : `I have actively sought opportunities to apply my knowledge through collaborative projects, leadership, and community engagement.`
+          }${notesLine ? ` Specifically, ${notesLine}` : ""}`,
+          `Receiving the ${target} would empower me to deepen my expertise, collaborate with distinguished faculty and peers at ${org}, and translate my training into lasting impact upon completion. Thank you for considering my application, and I welcome the opportunity to discuss my candidacy further.`,
+          `Sincerely,\n${applicant}`,
+        ].join("\n\n");
+
+        return { subjectLine, content };
+      }
+
+      const subjectLine = `Application for ${target} – ${applicant}`;
+      const expSnippet = input.experienceSummary?.trim() || input.keyAchievements?.trim();
+      const contextSnippet = input.contextInput?.trim();
+
+      const content = [
+        `Dear ${recipient},`,
+        `I am writing to express my strong interest in the ${target} position at ${org}. With a proven foundation in ${skillsText}, I am confident in my ability to deliver immediate value and contribute meaningfully to your team's objectives.`,
+        `${expSnippet
+          ? `In my recent experience—${expSnippet}—I have focused on building reliable solutions, streamlining workflows, and collaborating across teams to achieve measurable outcomes.`
+          : `Throughout my career, I have consistently solved complex problems, adapted quickly to evolving priorities, and delivered high-quality work under tight timelines.`
+        }${contextSnippet
+          ? ` Having reviewed your requirements (${contextSnippet.slice(0, 180)}${contextSnippet.length > 180 ? "..." : ""}), I am excited about how closely my capabilities align with what ${org} is looking for.`
+          : ""
+        }`,
+        `I am particularly drawn to ${org} because of your commitment to excellence and forward-thinking execution. I bring both hands-on technical execution and clear communication, allowing me to partner smoothly with stakeholders from day one.`,
+        `Thank you for your time and consideration. I would welcome the opportunity to discuss how my background and skills can support ${org} as your next ${target}.`,
+        `Sincerely,\n${applicant}`,
+      ].join("\n\n");
+
+      return { subjectLine, content };
+    }
+  },
+
+  /**
+   * Refine / polish an editable cover letter draft 
+   */
+  improveCoverLetter: async (input: ImproveCoverLetterInput): Promise<string> => {
+    const isScholarship = input.category === "scholarship";
+    try {
+      const prompt = `
+You are an expert ${isScholarship ? "academic admissions & scholarship" : "executive career"} editor.
+Polish and elevate the cover letter below while preserving all factual details (names, dates, degrees, organizations, achievements).
+
+Target Role / Program: ${input.targetRoleOrProgram || "Not specified"}
+Organization / University: ${input.organization || "Not specified"}
+User Refinement Instruction: ${input.instruction?.trim() || "Strengthen clarity, persuasiveness, flow, and professional tone."}
+
+Current Draft:
+"""
+${input.currentContent}
+"""
+
+Requirements:
+1. Keep paragraphs separated with blank lines (\\n\\n).
+2. Preserve salutation and sign-off.
+3. Do NOT invent unstated credentials or experiences.
+4. Return ONLY the improved cover letter text with no markdown fences or meta-commentary.
+`.trim();
+
+      const improved = await callGemini(prompt, {
+        temperature: 0.4,
+        maxTokens: 1500,
+        timeoutMs: 18000,
+        op: "improveCoverLetter",
+      });
+
+      return improved;
+    } catch (e) {
+      console.warn("AIService.improveCoverLetter AI call failed, returning lightly cleaned draft:", e);
+      return input.currentContent
+        .split(/\n{2,}/)
+        .map((p) => p.replace(/[ \t]+/g, " ").trim())
+        .filter(Boolean)
+        .join("\n\n");
     }
   },
 

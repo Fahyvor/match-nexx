@@ -5,6 +5,7 @@ import {
   Route,
   Navigate,
   Outlet,
+  useLocation,
 } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
 import Login from './pages/auth/Login';
@@ -12,6 +13,7 @@ import Register from './pages/auth/Register';
 import ApplicantDashboard from './pages/applicant/Dashboard';
 import CVBuilder from './pages/applicant/CVBuilder';
 import CVPreview from './pages/applicant/CVPreview';
+import CoverLetterStudio from './pages/applicant/CoverLetter';
 import RecruiterDashboard from './pages/recruiter/Dashboard';
 import Settings from './pages/Settings';
 import Footer from './components/Footer';
@@ -53,6 +55,8 @@ export default function App() {
 
 function AppContent() {
   const dispatch = useAppDispatch();
+  const location = useLocation();
+  const isAdminRoute = location.pathname.startsWith('/admin');
 
   useEffect(() => {
     dispatch(fetchStatesAndLgas());
@@ -60,7 +64,7 @@ function AppContent() {
 
   return (
     <>
-      <Nav />
+      {!isAdminRoute && <Nav />}
       <Routes>
         {/* Public Routes */}
         <Route path="/" element={<LandingPage />} />
@@ -78,6 +82,10 @@ function AppContent() {
         <Route path="/about" element={<AboutUs />} />
         <Route path="/contact" element={<ContactUs />} />
 
+        <Route element={<ProtectedRole role="all" />}>
+          <Route path="/settings" element={<Settings />} />
+        </Route>
+
         {/* Auth Routes */}
         <Route path="/admin/login" element={<AdminLogin />} />
 
@@ -86,6 +94,7 @@ function AppContent() {
           <Route path="/applicant/dashboard" element={<ApplicantDashboard />} />
           <Route path="/applicant/cv-builder" element={<CVBuilder />} />
           <Route path="/applicant/cv-preview" element={<CVPreview />} />
+          <Route path="/applicant/cover-letter" element={<CoverLetterStudio />} />
           <Route path="/applicant/apply-job/:jobId" element={<JobApplication />} />
         </Route>
 
@@ -98,15 +107,11 @@ function AppContent() {
 
         {/* Admin Routes */}
         <Route element={<ProtectedRole role="admin" />}>
-          <Route path="/admin/dashboard" element={<AdminDashboard />} />
-          <Route path="/admin/users" element={<div>Users Management</div>} />
-          <Route path="/admin/announcements" element={<div>Announcement Settings</div>} />
-          <Route path="/admin/emails" element={<div>Email Configuration</div>} />
-        </Route>
-
-        {/* Settings Route */}
-        <Route element={<ProtectedRole role="admin" />}>
-          <Route path="/settings" element={<Settings />} />
+          <Route path="/admin/dashboard" element={<AdminDashboard initialTab="overview" />} />
+          <Route path="/admin/downloads" element={<AdminDashboard initialTab="downloads" />} />
+          <Route path="/admin/users" element={<AdminDashboard initialTab="users" />} />
+          <Route path="/admin/announcements" element={<AdminDashboard initialTab="announcements" />} />
+          <Route path="/admin/emails" element={<AdminDashboard initialTab="announcements" />} />
         </Route>
 
         {/* Other Routes */}
@@ -117,20 +122,31 @@ function AppContent() {
         <Route path="/applicant/cv/payment/failed" element={<PaymentResult />} />
         <Route path="*" element={<PageNotFound />} />
       </Routes>
-      <Footer />
+      {!isAdminRoute && <Footer />}
     </>
   );
 }
 
 // Protected layout route: verifies authentication and role, then renders nested routes
-function ProtectedRole({ role }: { role: UserRole }) {
+function ProtectedRole({ role }: { role: UserRole | 'all' }) {
   const auth = useAuth();
 
   if (!auth.isAuthenticated) {
-    return <Navigate to={role === 'admin' ? '/admin/login' : '/login'} replace />;
+    return (
+      <Navigate
+        to={role === 'admin' ? '/admin/login' : '/login'}
+        replace
+      />
+    );
+  }
+
+  // Allow every authenticated user, regardless of role
+  if (role === 'all') {
+    return <Outlet />;
   }
 
   const userRole = auth.user?.role ?? auth.user?.userType;
+
   if (userRole !== role) {
     return (
       <div className="min-h-screen flex items-center justify-center">

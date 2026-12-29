@@ -86,6 +86,17 @@ export const applicants = pgTable("applicants", {
   // Free CV PDF downloads used before the ₦2,000 unlock is required
   freeCvDownloadsUsed: integer("free_cv_downloads_used").notNull().default(0),
 
+  // Free Cover Letter PDF downloads used before the ₦1,000/month plan is required
+  freeCoverLetterDownloadsUsed: integer("free_cover_letter_downloads_used").notNull().default(0),
+
+  // Monthly Cover Letter subscription expiry (₦1,000 / month)
+  coverLetterPaidUntil: timestamp("cover_letter_paid_until"),
+
+  // One-time ₦5,000 unlock for editable .docx downloads
+  hasPaidDocx: boolean("has_paid_docx").notNull().default(false),
+
+  docxPaidAt: timestamp("docx_paid_at"),
+
   /*
    * Kept for backward compatibility.
    *
@@ -490,6 +501,125 @@ export const transactions = pgTable("transactions", {
 });
 
 /* =========================================================
+   COVER LETTERS
+========================================================= */
+
+export const coverLetters = pgTable("cover_letters", {
+  id: uuid("id").primaryKey().defaultRandom(),
+
+  applicantId: uuid("applicant_id")
+    .notNull()
+    .references(() => applicants.id, {
+      onDelete: "cascade",
+    }),
+
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, {
+      onDelete: "cascade",
+    }),
+
+  // 'job' | 'scholarship'
+  category: text("category").notNull(),
+
+  title: text("title").notNull(),
+
+  senderName: text("sender_name").notNull(),
+
+  senderEmail: text("sender_email"),
+
+  senderPhone: text("sender_phone"),
+
+  senderAddress: text("sender_address"),
+
+  recipientName: text("recipient_name"),
+
+  recipientTitle: text("recipient_title"),
+
+  organization: text("organization"),
+
+  targetRoleOrProgram: text("target_role_or_program"),
+
+  contextInput: text("context_input"),
+
+  tone: text("tone").default("professional"),
+
+  subjectLine: text("subject_line"),
+
+  content: text("content").notNull(),
+
+  metadata: jsonb("metadata"),
+
+  createdAt: timestamp("created_at").defaultNow(),
+
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+/* =========================================================
+   DOWNLOAD LOGS (MONITORING WHICH DOWNLOAD PERFORMS BETTER)
+========================================================= */
+
+export const downloadLogs = pgTable("download_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+
+  userId: uuid("user_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
+
+  applicantId: uuid("applicant_id").references(() => applicants.id, {
+    onDelete: "set null",
+  }),
+
+  // 'cv' | 'cover_letter'
+  documentType: text("document_type").notNull(),
+
+  // 'pdf' | 'docx'
+  format: text("format").notNull(),
+
+  // 'professional' | 'academic' | 'job' | 'scholarship'
+  category: text("category").notNull(),
+
+  documentId: text("document_id"),
+
+  isFree: boolean("is_free").notNull().default(false),
+
+  // 'free' | 'cv_paid' | 'cover_letter_monthly' | 'docx_paid'
+  accessTier: text("access_tier").notNull().default("free"),
+
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+/* =========================================================
+   ANNOUNCEMENTS
+========================================================= */
+
+export const announcements = pgTable("announcements", {
+  id: uuid("id").primaryKey().defaultRandom(),
+
+  subject: text("subject").notNull(),
+
+  heading: text("heading"),
+
+  body: text("body").notNull(),
+
+  type: text("type").notNull().default("standard"),
+
+  buttonText: text("button_text"),
+
+  buttonUrl: text("button_url"),
+
+  sentCount: integer("sent_count").default(0),
+
+  failedCount: integer("failed_count").default(0),
+
+  createdBy: uuid("created_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+/* =========================================================
    RELATIONS
 ========================================================= */
 
@@ -511,6 +641,10 @@ export const userRelations = relations(
     }),
 
     transactions: many(transactions),
+
+    coverLetters: many(coverLetters),
+
+    downloadLogs: many(downloadLogs),
   })
 );
 
@@ -542,6 +676,10 @@ export const applicantRelations = relations(
     }),
 
     transactions: many(transactions),
+
+    coverLetters: many(coverLetters),
+
+    downloadLogs: many(downloadLogs),
   })
 );
 
@@ -704,6 +842,38 @@ export const cvRelations = relations(
     applicant: one(applicants, {
       fields: [cvs.applicantId],
       references: [applicants.id],
+    }),
+  })
+);
+
+/* =========================================================
+   COVER LETTER & DOWNLOAD LOG RELATIONS
+========================================================= */
+
+export const coverLetterRelations = relations(
+  coverLetters,
+  ({ one }) => ({
+    applicant: one(applicants, {
+      fields: [coverLetters.applicantId],
+      references: [applicants.id],
+    }),
+    user: one(users, {
+      fields: [coverLetters.userId],
+      references: [users.id],
+    }),
+  })
+);
+
+export const downloadLogRelations = relations(
+  downloadLogs,
+  ({ one }) => ({
+    applicant: one(applicants, {
+      fields: [downloadLogs.applicantId],
+      references: [applicants.id],
+    }),
+    user: one(users, {
+      fields: [downloadLogs.userId],
+      references: [users.id],
     }),
   })
 );

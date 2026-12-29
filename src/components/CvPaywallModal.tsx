@@ -3,32 +3,118 @@ import api from "../utils/api";
 import SleekToast, { toast } from "sleek-toast";
 import { FaTimes } from "react-icons/fa";
 
+export type PaywallProductType =
+  | "cv_builder"
+  | "cover_letter_monthly"
+  | "docx_unlock";
+
 interface CvPaywallModalProps {
   onSuccess?: () => void;
   onClose?: () => void;
+  paymentType?: PaywallProductType;
   title?: string;
   description?: string;
   badgeText?: string;
   buttonText?: string;
+  planLabel?: string;
+  priceLabel?: string;
+  features?: string[];
 }
+
+const DEFAULT_CONFIG: Record<
+  PaywallProductType,
+  {
+    title: string;
+    description: string;
+    badgeText: string;
+    buttonText: string;
+    planLabel: string;
+    priceLabel: string;
+    features: string[];
+  }
+> = {
+  cv_builder: {
+    title: "Download Your Professional CV",
+    description:
+      "You've used your 2 free downloads. Pay a one-time fee of ₦2,000 to unlock and download your CV in high-resolution PDF format.",
+    badgeText: "₦2,000 PAYMENT REQUIRED TO CONTINUE",
+    buttonText: "Pay ₦2,000 to Continue Downloading →",
+    planLabel: "CV Download Unlock",
+    priceLabel: "₦2,000",
+    features: [
+      "2 free CV PDF downloads before payment.",
+      "High resolution PDF export ready for job applications.",
+      "ATS-optimized formatting for recruiter platforms.",
+      "Unlimited access to update and download your CV after payment.",
+    ],
+  },
+  cover_letter_monthly: {
+    title: "Unlock AI Cover Letters",
+    description:
+      "You've used your 1 free cover letter download. Subscribe for ₦1,000/month for unlimited AI job & scholarship cover letter PDF downloads.",
+    badgeText: "1 FREE DOWNLOAD USED • ₦1,000 / MONTH",
+    buttonText: "Subscribe for ₦1,000 / month →",
+    planLabel: "AI Cover Letter Monthly Plan",
+    priceLabel: "₦1,000 / month",
+    features: [
+      "1 free cover letter download included for every account.",
+      "Unlimited Job Application & Student Scholarship cover letters.",
+      "AI generation & tone refinement — all content 100% editable.",
+      "Unlimited high-resolution PDF downloads for 30 days.",
+    ],
+  },
+  docx_unlock: {
+    title: "Download Editable .DOCX File",
+    description:
+      "Export your document as a cleanly formatted Microsoft Word (.docx) file so you can open, customize, and edit offline anytime.",
+    badgeText: "EDITABLE WORD (.DOCX) EXPORT • ₦5,000",
+    buttonText: "Pay ₦5,000 to Unlock .DOCX Downloads →",
+    planLabel: "Editable .DOCX Export Unlock",
+    priceLabel: "₦5,000",
+    features: [
+      "True editable Microsoft Word (.docx) file generation.",
+      "Clean typography, headers, margins, and bullet formatting.",
+      "Works across both AI Cover Letters and your CVs.",
+      "Permanent .docx download access for your account.",
+    ],
+  },
+};
 
 export default function CvPaywallModal({
   onSuccess,
   onClose,
-  title = "Download Your Professional CV",
-  description = "You've used your 2 free downloads. Pay a one-time fee of ₦2,000 to unlock and download your CV in high-resolution PDF format.",
-  badgeText = "₦2,000 PAYMENT REQUIRED TO CONTINUE",
-  buttonText = "Pay ₦2,000 to Continue Downloading →",
+  paymentType = "cv_builder",
+  title,
+  description,
+  badgeText,
+  buttonText,
+  planLabel,
+  priceLabel,
+  features,
 }: CvPaywallModalProps) {
   void onSuccess;
   const [loading, setLoading] = useState(false);
 
-  const handlePayCv = async () => {
+  const defaults = DEFAULT_CONFIG[paymentType] || DEFAULT_CONFIG.cv_builder;
+  const effectiveTitle = title || defaults.title;
+  const effectiveDescription = description || defaults.description;
+  const effectiveBadge = badgeText || defaults.badgeText;
+  const effectiveButton = buttonText || defaults.buttonText;
+  const effectivePlanLabel = planLabel || defaults.planLabel;
+  const effectivePriceLabel = priceLabel || defaults.priceLabel;
+  const effectiveFeatures = features || defaults.features;
+
+  const handlePay = async () => {
     try {
       setLoading(true);
 
-      const res = (await api.payments.initializeCvPayment()) as {
+      const res = (await (paymentType === "cover_letter_monthly"
+        ? api.payments.initializeCoverLetterPayment()
+        : paymentType === "docx_unlock"
+          ? api.payments.initializeDocxPayment()
+          : api.payments.initializeCvPayment())) as {
         success?: boolean;
+        alreadyPaid?: boolean;
         message?: string;
         data?: {
           checkoutUrl?: string;
@@ -37,52 +123,39 @@ export default function CvPaywallModal({
         };
       };
 
-      console.log("CV PAYMENT INITIALIZE RESPONSE:", res);
-
-      if (!res?.success) {
-        toast.error(
-          res?.message || "Unable to initialize CV payment."
-        );
+      if (res?.alreadyPaid) {
+        toast.success(res.message || "Access already active!");
+        onSuccess?.();
         return;
       }
 
-      /**
-       * Bachs should return the checkout URL.
-       */
+      if (!res?.success) {
+        toast.error(res?.message || "Unable to initialize payment.");
+        return;
+      }
+
       const checkoutUrl =
         res?.data?.checkoutUrl ||
         res?.data?.checkout_url ||
         res?.data?.authorizationUrl;
 
       if (!checkoutUrl) {
-        console.error(
-          "Bachs checkout URL missing:",
-          res
-        );
-
-        toast.error(
-          "Payment initialized but checkout URL was not returned."
-        );
-
+        toast.error("Payment initialized but checkout URL was not returned.");
         return;
       }
 
-      /**
-       * Redirect user to Bachs checkout.
-       */
       window.location.href = checkoutUrl;
     } catch (err: unknown) {
-      console.error(
-        "CV PAYMENT INITIALIZATION ERROR:",
-        err
-      );
-
-      const errorObj = err as { response?: { data?: { message?: string; error?: string } }; message?: string };
+      console.error("PAYMENT INITIALIZATION ERROR:", err);
+      const errorObj = err as {
+        response?: { data?: { message?: string; error?: string } };
+        message?: string;
+      };
       const message =
         errorObj?.response?.data?.message ||
         errorObj?.response?.data?.error ||
         errorObj?.message ||
-        "CV Payment initialization failed.";
+        "Payment initialization failed.";
 
       toast.error(message);
     } finally {
@@ -95,7 +168,6 @@ export default function CvPaywallModal({
       className="w-full max-w-lg bg-panel-bg border border-accent-cyan/40 p-8 rounded-2xl shadow-2xl relative overflow-hidden text-center space-y-6"
       onClick={(e) => e.stopPropagation()}
     >
-      {/* Close button if in overlay mode */}
       {onClose && (
         <button
           onClick={onClose}
@@ -107,58 +179,44 @@ export default function CvPaywallModal({
         </button>
       )}
 
-      {/* Glow */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-64 bg-accent-cyan/10 rounded-full blur-[100px] pointer-events-none" />
 
-      {/* Badge */}
       <div className="inline-flex items-center gap-2 px-3 py-1 bg-accent-cyan/10 border border-accent-cyan/40 text-accent-cyan text-xs font-mono tracking-widest uppercase rounded-full">
         <span className="w-2 h-2 bg-accent-cyan animate-ping rounded-full" />
-        {badgeText}
+        {effectiveBadge}
       </div>
 
-      {/* Heading */}
       <h2 className="text-3xl font-extrabold tracking-tight uppercase text-zinc-900 dark:text-white">
-        {title}
+        {effectiveTitle}
       </h2>
 
-      {/* Description */}
       <p className="text-sm text-white leading-relaxed max-w-md mx-auto">
-        {description}
+        {effectiveDescription}
       </p>
 
-      {/* Payment Information */}
       <div className="p-6 bg-white dark:bg-cyber-dark/50 border border-zinc-800 rounded-xl space-y-3">
         <div className="flex justify-between items-center text-xs font-mono">
-          <span className="text-white">
-            CV Download Unlock
-          </span>
-
+          <span className="text-white">{effectivePlanLabel}</span>
           <span className="text-accent-cyan font-bold text-base">
-            ₦2,000
+            {effectivePriceLabel}
           </span>
         </div>
 
-        <p className="text-[11px] text-zinc-400 text-left leading-normal">
-          ✓ 2 free CV downloads before payment.
-          <br />
-          ✓ High resolution PDF export ready for job applications.
-          <br />
-          ✓ ATS-optimized formatting for recruiter platforms.
-          <br />
-          ✓ Unlimited access to update and download your CV after payment.
-        </p>
+        <ul className="text-[11px] text-zinc-400 text-left leading-normal space-y-1">
+          {effectiveFeatures.map((feat, i) => (
+            <li key={i}>✓ {feat}</li>
+          ))}
+        </ul>
       </div>
 
-      {/* Pay */}
       <button
-        onClick={handlePayCv}
+        onClick={handlePay}
         disabled={loading}
         className="w-full py-4 px-6 text-sm font-bold uppercase tracking-widest bg-gradient-to-r from-accent-cyan via-teal-400 to-accent-pink text-black rounded-xl shadow-lg hover:shadow-accent-cyan/30 transition-all duration-300 transform active:scale-[0.99] disabled:opacity-50 cursor-pointer"
       >
-        {loading ? "Initializing Payment..." : buttonText}
+        {loading ? "Initializing Payment..." : effectiveButton}
       </button>
 
-      {/* Footer */}
       <p className="text-[11px] text-zinc-500 font-mono">
         Non-transferable • Tied strictly to your authenticated profile
       </p>

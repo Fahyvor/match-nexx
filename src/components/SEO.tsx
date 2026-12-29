@@ -13,7 +13,7 @@ export interface SEOProps {
 
 const DEFAULT_TITLE = "MatchNexx | AI Job Matching, Talent Pipeline & CV Intelligence";
 const DEFAULT_DESCRIPTION =
-  "MatchNexx bridges elite tech talent and recruiters with AI-driven CV structuring, live application pipeline tracking, and instant candidate matching.";
+  "MatchNexx bridges elite tech talent and recruiters -driven CV structuring, live application pipeline tracking, and instant candidate matching.";
 const DEFAULT_KEYWORDS =
   "MatchNexx, tech jobs, tech recruitment Nigeria, AI resume builder, CV structurer, recruiter talent pool, developer jobs, job matching, remote jobs Africa";
 const BASE_URL = "https://match-nexx.com";

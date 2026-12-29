@@ -378,8 +378,7 @@ export default function CVBuilder() {
       setImprovingExpIndex(index);
       const draft =
         targetExp.description.trim() ||
-        `Core responsibilities and accomplishments as ${targetExp.role || 'professional'} at ${
-          targetExp.company || 'organization'
+        `Core responsibilities and accomplishments as ${targetExp.role || 'professional'} at ${targetExp.company || 'organization'
         }.`;
 
       const res = (await api.cv.improveExperience({
@@ -651,25 +650,25 @@ export default function CVBuilder() {
         projects:
           chosenTemplate === 'academic' && researchExperiences.length > 0
             ? researchExperiences.map((re) => ({
-                name: re.title,
-                description: `${re.projectRole || 'Research Project'}: ${re.objective || ''}\n${re.relevance || ''}`,
-                technologies: re.responsibilities || [],
-                link: '',
-              }))
+              name: re.title,
+              description: `${re.projectRole || 'Research Project'}: ${re.objective || ''}\n${re.relevance || ''}`,
+              technologies: re.responsibilities || [],
+              link: '',
+            }))
             : projects.map((proj) => ({
-                name: proj.name,
-                description: proj.description,
-                technologies: proj.technologies,
-                link: proj.link,
-              })),
+              name: proj.name,
+              description: proj.description,
+              technologies: proj.technologies,
+              link: proj.link,
+            })),
         references: useReferencesList
           ? references.map((ref) => ({
-              name: ref.name,
-              position: ref.position,
-              company: ref.company,
-              email: ref.email,
-              phone: ref.phone,
-            }))
+            name: ref.name,
+            position: ref.position,
+            company: ref.company,
+            email: ref.email,
+            phone: ref.phone,
+          }))
           : [],
         professionalSummary:
           chosenTemplate === 'academic'
@@ -969,10 +968,7 @@ export default function CVBuilder() {
             <div className="absolute top-0 right-0 w-80 h-80 bg-accent-cyan/10 rounded-full blur-3xl pointer-events-none" />
             <div className="flex flex-col md:flex-row items-center justify-between gap-6 relative z-10">
               <div className="space-y-2 text-center md:text-left">
-                <div className="inline-flex items-center gap-2 px-3 py-1 bg-accent-cyan/10 border border-accent-cyan/30 text-accent-cyan text-xs font-mono tracking-widest uppercase rounded-full">
-                  <FaMagic className="text-xs" />
-                  <span>AI Fast-Track Import</span>
-                </div>
+
                 <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-white">
                   Have an Existing CV? Let AI Fill It In
                 </h2>
@@ -983,14 +979,13 @@ export default function CVBuilder() {
 
               <div className="flex flex-col items-center gap-2 shrink-0 w-full md:w-auto">
                 <label
-                  className={`w-full md:w-auto px-6 py-4 rounded-xl font-bold text-xs uppercase tracking-widest bg-gradient-to-r from-accent-cyan to-accent-pink hover:opacity-95 text-black flex items-center justify-center gap-2.5 shadow-lg shadow-accent-cyan/20 cursor-pointer transition-all ${
-                    uploadingCv ? 'opacity-50 pointer-events-none' : ''
-                  }`}
+                  className={`w-full md:w-auto px-6 py-4 rounded-xl font-bold text-xs uppercase tracking-widest bg-gradient-to-r from-accent-cyan to-accent-pink hover:opacity-95 text-black flex items-center justify-center gap-2.5 shadow-lg shadow-accent-cyan/20 cursor-pointer transition-all ${uploadingCv ? 'opacity-50 pointer-events-none' : ''
+                    }`}
                 >
                   {uploadingCv ? (
                     <>
                       <FaSpinner className="animate-spin text-sm" />
-                      <span>Extracting Details with AI...</span>
+                      <span>Extracting Details ...</span>
                     </>
                   ) : (
                     <>
@@ -1210,14 +1205,13 @@ export default function CVBuilder() {
           </div>
 
           <label
-            className={`px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-mono font-bold uppercase rounded-lg border border-zinc-700 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer shadow-sm ${
-              uploadingCv ? 'opacity-50 pointer-events-none' : ''
-            }`}
+            className={`px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-mono font-bold uppercase rounded-lg border border-zinc-700 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer shadow-sm ${uploadingCv ? 'opacity-50 pointer-events-none' : ''
+              }`}
           >
             {uploadingCv ? (
               <>
                 <FaSpinner className="animate-spin text-xs" />
-                <span>Extracting with AI...</span>
+                <span>Extracting ...</span>
               </>
             ) : (
               <>
@@ -1437,7 +1431,7 @@ export default function CVBuilder() {
                 disabled={generatingSummary}
                 className="px-4 py-1.5 bg-accent-lime/20 border border-accent-lime text-accent-lime hover:bg-accent-lime hover:text-black transition-all font-mono text-xs font-bold uppercase tracking-wider rounded flex items-center gap-2 self-start"
               >
-                {generatingSummary ? 'Generating...' : 'Generate with AI'}
+                {generatingSummary ? 'Generating...' : 'Generate '}
               </button>
             </div>
 
@@ -1446,7 +1440,7 @@ export default function CVBuilder() {
               placeholder={
                 chosenTemplate === 'academic'
                   ? 'Detail your academic background, research qualifications, and key findings...\n\nHighlight your practical laboratory experience, methodologies, data analysis expertise, and motivation for doctoral or fellowship study...'
-                  : 'Write a brief professional summary or click "Generate with AI"...'
+                  : 'Write a brief professional summary or click "Generate "...'
               }
               value={chosenTemplate === 'academic' ? academicProfile : professionalSummary}
               onChange={(e) => {

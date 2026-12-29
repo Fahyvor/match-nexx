@@ -3,7 +3,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import html2canvas from 'html2canvas-pro';
 import jsPDF from 'jspdf';
-import { FaLock, FaDownload, FaGraduationCap, FaBriefcase } from 'react-icons/fa';
+import { FaLock, FaDownload, FaGraduationCap, FaBriefcase, FaFileWord, FaSpinner, FaMagic } from 'react-icons/fa';
 import type { RootState } from '../../redux/store';
 import { setResume } from '../../redux/slices/resumeSlice';
 import Template01 from '../../templates/01';
@@ -12,7 +12,7 @@ import type { ResumeData, EducationEntry, ExperienceEntry, ProjectEntry, Referen
 import api from '../../utils/api';
 import SleekToast, { toast } from 'sleek-toast';
 
-import CvPaywallModal from '../../components/CvPaywallModal';
+import CvPaywallModal, { type PaywallProductType } from '../../components/CvPaywallModal';
 
 const CVPreview: React.FC = () => {
   const navigate = useNavigate();
@@ -22,10 +22,12 @@ const CVPreview: React.FC = () => {
   const [backendResume, setBackendResume] = useState<ResumeData | null>(null);
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingDocx, setDownloadingDocx] = useState(false);
   const [hasPaidCv, setHasPaidCv] = useState<boolean | null>(null);
+  const [hasPaidDocx, setHasPaidDocx] = useState<boolean>(false);
   const [freeDownloadsRemaining, setFreeDownloadsRemaining] = useState<number>(2);
   const [checkingDownload, setCheckingDownload] = useState(false);
-  const [showPaywallModal, setShowPaywallModal] = useState(false);
+  const [paywallType, setPaywallType] = useState<PaywallProductType | null>(null);
 
   const [selectedTemplate, setSelectedTemplate] = useState<CvTemplateType>(() => {
     const stored = localStorage.getItem('matchnexx_selected_cv_template') as CvTemplateType;
@@ -45,13 +47,15 @@ const CVPreview: React.FC = () => {
         setLoading(true);
         const statusRes = (await api.payments.getCvStatus()) as {
           success?: boolean;
-          data?: { hasPaidCv?: boolean; freeDownloadsRemaining?: number };
+          data?: { hasPaidCv?: boolean; hasPaidDocx?: boolean; freeDownloadsRemaining?: number };
         };
         if (statusRes.success && statusRes.data) {
           setHasPaidCv(statusRes.data.hasPaidCv ?? false);
+          setHasPaidDocx(statusRes.data.hasPaidDocx ?? false);
           setFreeDownloadsRemaining(statusRes.data.freeDownloadsRemaining ?? 0);
         } else {
           setHasPaidCv(false);
+          setHasPaidDocx(false);
           setFreeDownloadsRemaining(0);
         }
 
@@ -178,7 +182,7 @@ const CVPreview: React.FC = () => {
       if (!hasPaidCv) {
         e.preventDefault();
         if (freeDownloadsRemaining <= 0) {
-          setShowPaywallModal(true);
+          setPaywallType('cv_builder');
         } else {
           toast.error(`Use the Download PDF button to use your free download (${freeDownloadsRemaining} left).`);
         }
@@ -267,23 +271,19 @@ const CVPreview: React.FC = () => {
   };
 
   const handleDownloadClick = async () => {
-    if (hasPaidCv) {
-      await handleDownloadPdf();
-      return;
-    }
-
-    if (freeDownloadsRemaining <= 0) {
-      setShowPaywallModal(true);
+    if (!hasPaidCv && freeDownloadsRemaining <= 0) {
+      setPaywallType('cv_builder');
       return;
     }
 
     try {
       setCheckingDownload(true);
-      const res = (await api.payments.consumeCvDownload()) as {
+      const res = (await api.payments.consumeCvDownload(selectedTemplate)) as {
         success?: boolean;
         message?: string;
         data?: {
           allowed?: boolean;
+          hasPaidCv?: boolean;
           requiresPayment?: boolean;
           freeDownloadsRemaining?: number;
         };
@@ -292,15 +292,17 @@ const CVPreview: React.FC = () => {
       if (res?.success && res.data?.allowed) {
         const remaining = res.data.freeDownloadsRemaining ?? Math.max(0, freeDownloadsRemaining - 1);
         setFreeDownloadsRemaining(remaining);
-        if (remaining === 0) {
-          toast.success('Free download used. You have 0 free downloads left — pay ₦2,000 to download again.');
-        } else {
-          toast.success(`Free download started. ${remaining} free download${remaining === 1 ? '' : 's'} remaining.`);
+        if (!res.data.hasPaidCv) {
+          if (remaining === 0) {
+            toast.success('Free download used. You have 0 free downloads left — pay ₦2,000 to download again.');
+          } else {
+            toast.success(`Free download started. ${remaining} free download${remaining === 1 ? '' : 's'} remaining.`);
+          }
         }
         await handleDownloadPdf();
       } else if (res?.data?.requiresPayment || res?.data?.allowed === false) {
         setFreeDownloadsRemaining(0);
-        setShowPaywallModal(true);
+        setPaywallType('cv_builder');
       } else {
         toast.error(res?.message || 'Unable to verify download access.');
       }
@@ -313,6 +315,42 @@ const CVPreview: React.FC = () => {
       );
     } finally {
       setCheckingDownload(false);
+    }
+  };
+
+  const handleDownloadDocx = async () => {
+    if (!effectiveResume) return;
+    if (!hasPaidDocx) {
+      setPaywallType('docx_unlock');
+      return;
+    }
+
+    try {
+      setDownloadingDocx(true);
+      const blob = await api.cv.exportDocx(effectiveResume as unknown as Record<string, unknown>);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const fileName =
+        `${effectiveResume?.personalInfo?.firstName || ''}-${effectiveResume?.personalInfo?.lastName || 'resume'}`
+          .replace(/^-|-$/g, '')
+          .trim() || 'resume';
+      a.href = url;
+      a.download = `${fileName}-${selectedTemplate === 'academic' ? 'Academic' : 'Industry'}-CV.docx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success('Editable .docx CV downloaded!');
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 402) {
+        setHasPaidDocx(false);
+        setPaywallType('docx_unlock');
+      } else {
+        toast.error('Failed to export .docx CV.');
+      }
+    } finally {
+      setDownloadingDocx(false);
     }
   };
 
@@ -371,8 +409,9 @@ const CVPreview: React.FC = () => {
       )}
 
       {/* Paywall Modal overlay */}
-      {showPaywallModal && (
+      {paywallType === 'cv_builder' && (
         <CvPaywallModal
+          paymentType="cv_builder"
           title={selectedTemplate === 'academic' ? "Unlock Your Academic & Research CV" : "Unlock Your Professional CV"}
           description={
             freeDownloadsRemaining > 0
@@ -389,23 +428,45 @@ const CVPreview: React.FC = () => {
               ? "Pay ₦2,000 for Unlimited Downloads →"
               : "Pay ₦2,000 to Continue Downloading →"
           }
-          onClose={() => setShowPaywallModal(false)}
+          onClose={() => setPaywallType(null)}
           onSuccess={() => {
             setHasPaidCv(true);
             setFreeDownloadsRemaining(0);
-            setShowPaywallModal(false);
+            setPaywallType(null);
+          }}
+        />
+      )}
+
+      {paywallType === 'docx_unlock' && (
+        <CvPaywallModal
+          paymentType="docx_unlock"
+          onClose={() => setPaywallType(null)}
+          onSuccess={() => {
+            setHasPaidDocx(true);
+            setPaywallType(null);
           }}
         />
       )}
 
       {/* Top Action Bar */}
-      <div className="w-full max-w-4xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 mb-6 print:hidden">
-        <button
-          onClick={() => navigate('/applicant/cv-builder')}
-          className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-white hover:text-accent-pink transition-colors cursor-pointer self-start md:self-auto"
-        >
-          ← Back to Builder
-        </button>
+      <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-4 mb-6 print:hidden">
+        <div className="flex items-center gap-4 self-start lg:self-auto">
+          <button
+            onClick={() => navigate('/applicant/cv-builder')}
+            className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-white hover:text-accent-pink transition-colors cursor-pointer"
+          >
+            ← Back to Builder
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/applicant/cover-letter')}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-pink/10 border border-accent-pink/40 text-accent-pink hover:bg-accent-pink/20 text-[11px] font-mono uppercase font-bold transition-colors cursor-pointer"
+          >
+            <FaMagic className="w-3 h-3" />
+            <span>Write Cover Letter</span>
+          </button>
+        </div>
 
         {/* Template Switcher Tabs */}
         <div className="flex items-center bg-zinc-200 dark:bg-panel-bg p-1 rounded-xl border border-zinc-300 dark:border-panel-border text-xs font-semibold">
@@ -436,11 +497,11 @@ const CVPreview: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex items-center gap-3 self-end md:self-auto">
+        <div className="flex flex-wrap items-center gap-2.5 self-end lg:self-auto">
           <button
             onClick={handleDownloadClick}
             disabled={downloading || checkingDownload}
-            className="px-5 py-2.5 bg-gradient-to-r from-accent-cyan to-blue-600 text-white font-bold text-xs uppercase tracking-widest rounded-lg shadow-md hover:shadow-lg transition-all disabled:opacity-60 flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2.5 bg-gradient-to-r from-accent-cyan to-blue-600 text-white font-bold text-xs uppercase tracking-widest rounded-lg shadow-md hover:shadow-lg transition-all disabled:opacity-60 flex items-center gap-2 cursor-pointer"
           >
             {downloading ? (
               'Generating...'
@@ -455,13 +516,36 @@ const CVPreview: React.FC = () => {
               <>
                 <FaDownload className="w-3.5 h-3.5" />
                 <span>
-                  Download PDF ({freeDownloadsRemaining} free {freeDownloadsRemaining === 1 ? 'download' : 'downloads'} left)
+                  Download PDF ({freeDownloadsRemaining} free)
                 </span>
               </>
             ) : (
               <>
                 <FaLock className="w-3.5 h-3.5" />
-                <span>Unlock & Download PDF (₦2,000)</span>
+                <span>Unlock PDF (₦2,000)</span>
+              </>
+            )}
+          </button>
+
+          <button
+            onClick={handleDownloadDocx}
+            disabled={downloadingDocx}
+            className="px-4 py-2.5 bg-zinc-900 border border-accent-pink/60 hover:bg-accent-pink/15 text-white font-bold text-xs uppercase tracking-widest rounded-lg shadow-md transition-all disabled:opacity-60 flex items-center gap-2 cursor-pointer"
+          >
+            {downloadingDocx ? (
+              <>
+                <FaSpinner className="animate-spin w-3.5 h-3.5" />
+                <span>Building .DOCX...</span>
+              </>
+            ) : hasPaidDocx ? (
+              <>
+                <FaFileWord className="w-3.5 h-3.5 text-accent-cyan" />
+                <span>Download .DOCX</span>
+              </>
+            ) : (
+              <>
+                <FaLock className="w-3.5 h-3.5 text-accent-pink" />
+                <span>Download .DOCX (₦5,000)</span>
               </>
             )}
           </button>

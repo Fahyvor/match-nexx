@@ -30,13 +30,68 @@ async function fixSchema() {
 
     await pool.query(`
       ALTER TABLE applicants 
-      ADD COLUMN has_paid_cv BOOLEAN DEFAULT false,
-      ADD COLUMN bachs_checkout_id TEXT,
-      ADD COLUMN bachs_charge_id TEXT,
-      ADD COLUMN paid_at TIMESTAMP,
-      ADD COLUMN free_cv_downloads_used INTEGER NOT NULL DEFAULT 0
+      ADD COLUMN IF NOT EXISTS has_paid_cv BOOLEAN DEFAULT false,
+      ADD COLUMN IF NOT EXISTS bachs_checkout_id TEXT,
+      ADD COLUMN IF NOT EXISTS bachs_charge_id TEXT,
+      ADD COLUMN IF NOT EXISTS paid_at TIMESTAMP,
+      ADD COLUMN IF NOT EXISTS free_cv_downloads_used INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS free_cover_letter_downloads_used INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS cover_letter_paid_until TIMESTAMP,
+      ADD COLUMN IF NOT EXISTS has_paid_docx BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS docx_paid_at TIMESTAMP
     `);
-    console.log('Added columns with correct types');
+    console.log('Ensured applicant payment & download columns');
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS cover_letters (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        applicant_id uuid NOT NULL REFERENCES applicants(id) ON DELETE CASCADE,
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        category text NOT NULL,
+        title text NOT NULL,
+        sender_name text NOT NULL,
+        sender_email text,
+        sender_phone text,
+        sender_address text,
+        recipient_name text,
+        recipient_title text,
+        organization text,
+        target_role_or_program text,
+        context_input text,
+        tone text DEFAULT 'professional',
+        subject_line text,
+        content text NOT NULL,
+        metadata jsonb,
+        created_at timestamp DEFAULT now(),
+        updated_at timestamp DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS download_logs (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+        applicant_id uuid REFERENCES applicants(id) ON DELETE SET NULL,
+        document_type text NOT NULL,
+        format text NOT NULL,
+        category text NOT NULL,
+        document_id text,
+        is_free boolean NOT NULL DEFAULT false,
+        access_tier text NOT NULL DEFAULT 'free',
+        created_at timestamp DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS announcements (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        subject text NOT NULL,
+        heading text,
+        body text NOT NULL,
+        type text NOT NULL DEFAULT 'standard',
+        button_text text,
+        button_url text,
+        sent_count integer DEFAULT 0,
+        failed_count integer DEFAULT 0,
+        created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at timestamp DEFAULT now()
+      );
+    `);
+    console.log('Ensured cover_letters, download_logs, and announcements tables');
 
     await pool.query(`
       ALTER TABLE applicants 

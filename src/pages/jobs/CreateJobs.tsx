@@ -60,14 +60,14 @@ export default function CreateJobPage() {
       if (improved && typeof improved === "string") {
         setPreviousDescription(form.description);
         setForm((prev) => ({ ...prev, description: improved }));
-        toast.success("Job description enhanced with AI! You can edit any part of it below.");
+        toast.success("Job description enhanced ! You can edit any part of it below.");
       } else {
         toast.error("Could not enhance description. You can still write it manually.");
       }
     } catch (err: unknown) {
       console.error("Failed to improve description:", err);
       const axiosErr = err as AxiosError<{ message?: string }>;
-      toast.error(axiosErr.response?.data?.message || "Failed to improve job description with AI.");
+      toast.error(axiosErr.response?.data?.message || "Failed to improve job description .");
     } finally {
       setImprovingDescription(false);
     }
@@ -337,12 +337,12 @@ export default function CreateJobPage() {
                 {improvingDescription ? (
                   <>
                     <FaSpinner className="animate-spin text-xs" />
-                    <span>Improving with AI...</span>
+                    <span>Improving ...</span>
                   </>
                 ) : (
                   <>
                     <FaMagic className="text-xs" />
-                    <span>Improve with AI</span>
+                    <span>Improve </span>
                   </>
                 )}
               </button>
@@ -350,11 +350,11 @@ export default function CreateJobPage() {
           </div>
 
           <p className="text-[11px] text-zinc-400 font-mono">
-            Type or draft your description, then click &ldquo;Improve with AI&rdquo; to enhance clarity, structure, and appeal. You can edit any part of the text.
+            Type or draft your description, then click &ldquo;Improve &rdquo; to enhance clarity, structure, and appeal. You can edit any part of the text.
           </p>
 
           <textarea
-            placeholder="Provide an overview of the role, key responsibilities, or draft notes. Click 'Improve with AI' to enhance it professionally..."
+            placeholder="Provide an overview of the role, key responsibilities, or draft notes. Click 'Improve ' to enhance it professionally..."
             value={form.description}
             onChange={handleChange}
             rows={10}

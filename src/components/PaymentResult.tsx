@@ -33,58 +33,131 @@ export default function PaymentResult({ onSuccess, onRetry }: PaymentResultProps
   const checkoutId = searchParams.get("checkout_id");
   const chargeId = searchParams.get("charge_id");
   const statusParam = searchParams.get("status");
-  // const plan = searchParams.get("plan");
+  const typeParam = searchParams.get("type") as
+    | "cv_builder"
+    | "cover_letter_monthly"
+    | "docx_unlock"
+    | null;
+
+  const resolvedProductType =
+    (paymentData?.paymentType as
+      | "cv_builder"
+      | "cover_letter_monthly"
+      | "docx_unlock"
+      | undefined) ||
+    typeParam ||
+    "cv_builder";
+
+  const productMeta =
+    resolvedProductType === "cover_letter_monthly"
+      ? {
+          heading: "Cover Letter Plan Unlocked!",
+          amount: "₦1,000 / month",
+          description:
+            "Your monthly AI Cover Letter subscription is active for 30 days.",
+          ctaText: "Back to Cover Letter Studio →",
+          ctaPath: "/applicant/cover-letter",
+          footerNote: "Unlimited AI cover letter PDF downloads active for 1 month",
+        }
+      : resolvedProductType === "docx_unlock"
+        ? {
+            heading: ".DOCX Export Unlocked!",
+            amount: "₦5,000",
+            description:
+              "You can now download editable Word (.docx) files for your Cover Letters and CVs.",
+            ctaText: "Open Cover Letter Studio →",
+            ctaPath: "/applicant/cover-letter",
+            footerNote: "Editable .docx export is now permanently unlocked for this account",
+          }
+        : {
+            heading: "CV Builder Unlocked!",
+            amount: "₦2,000",
+            description: "You now have unlimited access to download your CV.",
+            ctaText: "View & Download Your CV →",
+            ctaPath: "/applicant/cv-preview",
+            footerNote: "Your CV download is now permanently unlocked for this account",
+          };
 
   useEffect(() => {
     const verifyPayment = async () => {
       try {
         setLoading(true);
 
-        // If status is explicitly provided in URL
-        if (statusParam === "success" || statusParam === "successful") {
-          setStatus("success");
-          setLoading(false);
-          if (onSuccess) onSuccess();
-          return;
-        }
+        const isFailedPath = window.location.pathname.endsWith("/failed");
 
-        if (statusParam === "failed" || statusParam === "cancelled") {
+        if (isFailedPath || statusParam === "failed" || statusParam === "cancelled") {
           setStatus("failure");
           setErrorMessage("Payment was cancelled or failed.");
           setLoading(false);
           return;
         }
 
-        // If we have checkout_id, verify with backend
+        // If we have checkout_id, always verify with backend so entitlements unlock
         if (checkoutId) {
-          // Fix: Only include chargeId if it exists and is not null
-          const verifyPayload: { checkoutId: string; chargeId?: string } = {
+          const verifyPayload: {
+            checkoutId: string;
+            chargeId?: string;
+            productType?: "cv_builder" | "cover_letter_monthly" | "docx_unlock";
+          } = {
             checkoutId,
           };
 
           if (chargeId) {
             verifyPayload.chargeId = chargeId;
           }
+          if (typeParam) {
+            verifyPayload.productType = typeParam;
+          }
 
           const response = (await api.payments.verifyPayment(verifyPayload)) as {
             status?: number;
-            data?: { success?: boolean; message?: string;[key: string]: unknown };
+            success?: boolean;
+            message?: string;
+            data?: { success?: boolean; message?: string; [key: string]: unknown };
           };
 
-          console.log("Response after payment", response)
+          const isOk =
+            response?.success === true ||
+            response?.data?.success === true ||
+            response?.status === 200;
 
-          if (response?.data?.success === true || response?.status === 200) {
+          if (isOk) {
             setStatus("success");
-            setPaymentData(response.data as PaymentDataDetails);
+            setPaymentData((response.data || response) as PaymentDataDetails);
             if (onSuccess) onSuccess();
           } else {
             setStatus("failure");
-            setErrorMessage(response?.data?.message || "Payment verification failed.");
+            setErrorMessage(
+              response?.message ||
+                response?.data?.message ||
+                "Payment verification failed."
+            );
+          }
+        } else if (typeParam === "cover_letter_monthly") {
+          const statusResponse = (await api.payments.getCoverLetterStatus()) as {
+            data?: { hasActiveCoverLetterPlan?: boolean; [key: string]: unknown };
+          };
+          if (statusResponse?.data?.hasActiveCoverLetterPlan) {
+            setStatus("success");
+            setPaymentData(statusResponse.data as PaymentDataDetails);
+          } else {
+            setStatus("unknown");
+            setErrorMessage("No payment information found.");
+          }
+        } else if (typeParam === "docx_unlock") {
+          const statusResponse = (await api.payments.getDocxStatus()) as {
+            data?: { hasPaidDocx?: boolean; [key: string]: unknown };
+          };
+          if (statusResponse?.data?.hasPaidDocx) {
+            setStatus("success");
+            setPaymentData(statusResponse.data as PaymentDataDetails);
+          } else {
+            setStatus("unknown");
+            setErrorMessage("No payment information found.");
           }
         } else {
-          // No parameters - check if user has already paid
           const statusResponse = (await api.payments.getCvStatus()) as {
-            data?: { hasPaidCv?: boolean;[key: string]: unknown };
+            data?: { hasPaidCv?: boolean; [key: string]: unknown };
           };
           if (statusResponse?.data?.hasPaidCv) {
             setStatus("success");
@@ -110,18 +183,18 @@ export default function PaymentResult({ onSuccess, onRetry }: PaymentResultProps
     };
 
     verifyPayment();
-  }, [checkoutId, chargeId, statusParam, onSuccess]);
+  }, [checkoutId, chargeId, statusParam, typeParam, onSuccess]);
 
   const handleRetry = () => {
     if (onRetry) {
       onRetry();
     } else {
-      navigate("/applicant/cv/payment");
+      navigate(productMeta.ctaPath);
     }
   };
 
   const handleGoHome = () => {
-    navigate("/");
+    navigate("/applicant/dashboard");
   };
 
   const handleGoBack = () => {
@@ -185,14 +258,14 @@ export default function PaymentResult({ onSuccess, onRetry }: PaymentResultProps
 
           {/* Heading */}
           <h2 className="text-3xl font-extrabold tracking-tight uppercase text-zinc-900 dark:text-white">
-            CV Builder Unlocked! 🎉
+            {productMeta.heading}
           </h2>
 
           {/* Description */}
           <p className="text-sm text-white leading-relaxed max-w-md mx-auto">
             Your payment of{" "}
-            <strong className="text-green-400 font-bold">₦2,000</strong>{" "}
-            was successful. You now have full access to the CV Builder.
+            <strong className="text-green-400 font-bold">{productMeta.amount}</strong>{" "}
+            was successful. {productMeta.description}
           </p>
 
           {/* Payment Details */}
@@ -214,7 +287,7 @@ export default function PaymentResult({ onSuccess, onRetry }: PaymentResultProps
               )}
               <div className="flex justify-between items-center text-xs font-mono">
                 <span className="text-white">Amount</span>
-                <span className="text-green-400 font-bold">₦2,000</span>
+                <span className="text-green-400 font-bold">{productMeta.amount}</span>
               </div>
             </div>
           )}
@@ -222,11 +295,11 @@ export default function PaymentResult({ onSuccess, onRetry }: PaymentResultProps
           {/* Action Buttons */}
           <div className="space-y-3">
             <button
-              onClick={() => navigate("/applicant/cv-preview")}
+              onClick={() => navigate(productMeta.ctaPath)}
               className="w-full py-4 px-6 text-sm font-bold uppercase tracking-widest bg-gradient-to-r from-green-500 via-emerald-400 to-teal-400 text-black rounded-xl shadow-lg hover:shadow-green-500/30 transition-all duration-300 transform active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
             >
               <FaCheckCircle className="w-4 h-4" />
-              View & Download Your CV →
+              {productMeta.ctaText}
             </button>
 
             <button
@@ -240,7 +313,7 @@ export default function PaymentResult({ onSuccess, onRetry }: PaymentResultProps
 
           {/* Footer */}
           <p className="text-[11px] text-zinc-500 font-mono">
-            Your CV download is now permanently unlocked for this account
+            {productMeta.footerNote}
           </p>
         </div>
       </div>
@@ -337,11 +410,11 @@ export default function PaymentResult({ onSuccess, onRetry }: PaymentResultProps
         </p>
 
         <button
-          onClick={() => navigate("/applicant/cv/payment")}
-          className="w-full py-4 px-6 text-sm font-bold uppercase tracking-widest bg-gradient-to-r from-accent-cyan via-teal-400 to-accent-pink text-black rounded-xl shadow-lg hover:shadow-accent-cyan/30 transition-all duration-300 transform active:scale-[0.99] flex items-center justify-center gap-2"
+          onClick={() => navigate("/applicant/dashboard")}
+          className="w-full py-4 px-6 text-sm font-bold uppercase tracking-widest bg-gradient-to-r from-accent-cyan via-teal-400 to-accent-pink text-black rounded-xl shadow-lg hover:shadow-accent-cyan/30 transition-all duration-300 transform active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
         >
           <FaArrowLeft className="w-4 h-4" />
-          Initiate Payment
+          Return to Dashboard
         </button>
       </div>
     </div>

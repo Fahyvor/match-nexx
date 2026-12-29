@@ -133,20 +133,17 @@ export default function ApplicantDashboard() {
         </div>
 
         {/* Quick Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
           <button
             onClick={() => navigate('/applicant/cv-builder')}
-            className="group relative bg-panel-bg border border-panel-border p-8 transform hover:-translate-y-2 transition-all duration-300 overflow-hidden cursor-pointer"
+            className="group relative bg-panel-bg border border-panel-border p-8 transform hover:-translate-y-2 transition-all duration-300 overflow-hidden cursor-pointer text-left"
           >
-            <div className="absolute top-4 right-4 text-[10px] font-mono text-accent-cyan-light dark:text-accent-cyan/40 group-hover:text-accent-cyan-light dark:text-accent-cyan transition-colors">
-              [ ACTION_01 ]
-            </div>
             <div className="space-y-4">
               <h3 className="text-lg font-bold tracking-tight uppercase">
                 Build Your <br /><span className="text-accent-cyan-light dark:text-accent-cyan">CV</span>
               </h3>
               <p className="text-xs text-white leading-relaxed">
-                Create a parse-ready profile optimized for ATS systems and direct delivery to tech leads.
+                Create a parse-ready profile optimized for ATS systems and export in PDF or editable .DOCX.
               </p>
               <div className="flex items-center gap-2 text-xs font-mono tracking-widest text-accent-cyan-light dark:text-accent-cyan">
                 Open Builder →
@@ -155,12 +152,26 @@ export default function ApplicantDashboard() {
           </button>
 
           <button
-            className="group relative bg-panel-bg border border-panel-border p-8 transform hover:-translate-y-2 transition-all duration-300 overflow-hidden cursor-pointer"
+            onClick={() => navigate('/applicant/cover-letter')}
+            className="group relative bg-panel-bg border border-panel-border p-8 transform hover:-translate-y-2 transition-all duration-300 overflow-hidden cursor-pointer text-left"
+          >
+            <div className="space-y-4">
+              <h3 className="text-lg font-bold tracking-tight uppercase">
+                Cover <span className="text-accent-lime">Letters</span>
+              </h3>
+              <p className="text-xs text-white leading-relaxed">
+                Generate tailored Job Seeker or Student Scholarship cover letters. First download free, 100% editable.
+              </p>
+              <div className="flex items-center gap-2 text-xs font-mono tracking-widest text-accent-lime">
+                Open Studio →
+              </div>
+            </div>
+          </button>
+
+          <button
+            className="group relative bg-panel-bg border border-panel-border p-8 transform hover:-translate-y-2 transition-all duration-300 overflow-hidden cursor-pointer text-left"
             onClick={() => window.location.href = "/jobs"}
           >
-            <div className="absolute top-4 right-4 text-[10px] font-mono text-accent-pink/40 group-hover:text-accent-pink transition-colors">
-              [ ACTION_02 ]
-            </div>
             <div className="space-y-4">
               <h3 className="text-lg font-bold tracking-tight uppercase">
                 Browse <br /><span className="text-accent-pink">Opportunities</span>
