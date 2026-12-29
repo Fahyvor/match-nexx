@@ -13,7 +13,7 @@ export default function Login() {
   const navigate = useNavigate();
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  const dispatch = useAppDispatch()
+  const dispatch = useAppDispatch();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,7 +25,7 @@ export default function Login() {
       // console.log("DISPATCH RESULT:", result);
 
       if (loginUser.fulfilled.match(result)) {
-        const user = result.payload.user;
+        const user = result?.payload?.user;
 
         toast.success('Login successful', 4000);
 
@@ -127,7 +127,7 @@ export default function Login() {
                 <input type="checkbox" className="w-4 h-4 accent-accent-cyan" />
                 Remember me
               </label>
-              <Link to="/forgot-password" className="text-accent-cyan-light dark:text-accent-cyan hover:underline">Forgot Password?</Link>
+              <Link to="/forgot-password" className="text-accent-cyan-light dark:text-accent-cyan hover:underline font-mono">Forgot Password?</Link>
             </div>
 
             {/* Submit Button */}
