@@ -147,6 +147,17 @@ interface AnnouncementItem {
   createdAt?: string;
 }
 
+const EMAIL_BANNER_OPTIONS = [
+  { value: 'none', label: 'No banner (MatchNexx header)' },
+  { value: 'new-year', label: 'New Year / End of Year' },
+  { value: 'christmas', label: 'Christmas / Holiday' },
+];
+
+const EMAIL_BANNER_PREVIEWS: Record<string, string> = {
+  'new-year': '/assets/match-nexx-new-year-banner.jpg',
+  christmas: '/assets/match-nexx-holiday-banner.jpg',
+};
+
 const CHANNEL_COLORS: Record<string, { bar: string; badge: string; text: string }> = {
   cv_pdf: {
     bar: 'from-accent-cyan to-blue-500',
@@ -219,6 +230,9 @@ export default function AdminDashboard({
   const [emailBody, setEmailBody] = useState('');
   const [emailButtonText, setEmailButtonText] = useState('Visit MatchNexx');
   const [emailButtonUrl, setEmailButtonUrl] = useState('https://www.match-nexx.com');
+  const [emailBanner, setEmailBanner] = useState('none');
+  const [customBanner, setCustomBanner] = useState<{ key: string; url: string } | null>(null);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
   const [targetEmail, setTargetEmail] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
   const [announcementHistory, setAnnouncementHistory] = useState<AnnouncementItem[]>([]);
@@ -386,6 +400,36 @@ export default function AdminDashboard({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingBanner(true);
+    try {
+      const res = (await api.admin.uploadEmailBanner(file)) as {
+        success?: boolean;
+        banner?: string;
+        url?: string;
+        error?: string;
+      };
+      if (res?.success && res.banner) {
+        setCustomBanner({
+          key: res.banner,
+          url: URL.createObjectURL(file),
+        });
+        setEmailBanner(res.banner);
+        toast.success('Banner uploaded.');
+      } else {
+        toast.error(res?.error || 'Banner upload failed.');
+      }
+    } catch {
+      toast.error('Banner upload failed.');
+    } finally {
+      setUploadingBanner(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailSubject.trim() || !emailBody.trim()) {
@@ -408,6 +452,7 @@ export default function AdminDashboard({
           heading: emailHeading.trim() || emailSubject.trim(),
           buttonText: emailButtonText.trim() || undefined,
           buttonUrl: emailButtonUrl.trim() || undefined,
+          banner: emailBanner,
         })) as { success?: boolean; error?: string };
 
         if (res?.success) {
@@ -427,6 +472,7 @@ export default function AdminDashboard({
           heading: emailHeading.trim() || emailSubject.trim(),
           buttonText: emailButtonText.trim() || undefined,
           buttonUrl: emailButtonUrl.trim() || undefined,
+          banner: emailBanner,
         })) as {
           success?: boolean;
           sent?: number;
@@ -1399,7 +1445,10 @@ export default function AdminDashboard({
                   <div className="flex items-center gap-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
                     <button
                       type="button"
-                      onClick={() => setEmailMode('bulk')}
+                      onClick={() => {
+                        setEmailMode('bulk');
+                        setEmailBanner((prev) => (prev === 'christmas' ? 'none' : prev));
+                      }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 cursor-pointer ${
                         emailMode === 'bulk'
                           ? 'bg-accent-cyan text-black font-bold'
@@ -1410,7 +1459,10 @@ export default function AdminDashboard({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEmailMode('holiday')}
+                      onClick={() => {
+                        setEmailMode('holiday');
+                        setEmailBanner((prev) => (prev === 'none' ? 'christmas' : prev));
+                      }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 cursor-pointer ${
                         emailMode === 'holiday'
                           ? 'bg-accent-pink text-white font-bold'
@@ -1475,6 +1527,61 @@ export default function AdminDashboard({
                       className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-accent-cyan"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono uppercase text-zinc-400 mb-1">
+                    Email Banner
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
+                    <select
+                      value={emailBanner}
+                      onChange={(e) => setEmailBanner(e.target.value)}
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-accent-cyan"
+                    >
+                      {EMAIL_BANNER_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                      {customBanner && (
+                        <option value={customBanner.key}>Custom uploaded banner</option>
+                      )}
+                    </select>
+                    <label
+                      className={`inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-zinc-700 bg-zinc-950 text-xs font-mono uppercase tracking-wider cursor-pointer hover:border-accent-cyan ${
+                        uploadingBanner ? 'opacity-50 pointer-events-none' : ''
+                      }`}
+                    >
+                      {uploadingBanner ? 'Uploading...' : 'Upload Banner'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={handleBannerUpload}
+                        disabled={uploadingBanner}
+                      />
+                    </label>
+                  </div>
+                  {(() => {
+                    const previewUrl =
+                      emailBanner === 'none'
+                        ? undefined
+                        : customBanner?.key === emailBanner
+                          ? customBanner.url
+                          : EMAIL_BANNER_PREVIEWS[emailBanner];
+                    return previewUrl ? (
+                      <img
+                        src={previewUrl}
+                        alt="Selected email banner preview"
+                        className="mt-3 w-full rounded-xl border border-zinc-800"
+                      />
+                    ) : (
+                      <p className="mt-2 text-[10px] font-mono text-zinc-500">
+                        JPG, PNG or WEBP up to 5MB. Appears at the top of the email.
+                      </p>
+                    );
+                  })()}
                 </div>
 
                 <div>

@@ -1,5 +1,8 @@
 import { Elysia, t } from "elysia";
 import { eq, desc, sql, and, or, ilike, gte } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { authMiddleware } from "../middlewares/auth";
 import { db } from "../db/db";
 import {
@@ -20,6 +23,7 @@ import {
   sendBulkAnnouncement,
   sendHolidayAnnouncement,
 } from "../utils/email";
+import { resolveEmailBanner } from "../utils/emailBanners";
 
 /**
  * Admin API Routes
@@ -634,6 +638,7 @@ adminRoutes.guard({}, (protectedApp) =>
             heading: body.heading || body.subject,
             buttonText: body.buttonText || "Visit MatchNexx",
             buttonUrl: body.buttonUrl || "https://www.match-nexx.com",
+            bannerPath: resolveEmailBanner(body.banner),
           });
 
           if (!result.success) {
@@ -661,6 +666,7 @@ adminRoutes.guard({}, (protectedApp) =>
           heading: t.Optional(t.String()),
           buttonText: t.Optional(t.String()),
           buttonUrl: t.Optional(t.String()),
+          banner: t.Optional(t.String()),
         }),
       }
     )
@@ -680,6 +686,7 @@ adminRoutes.guard({}, (protectedApp) =>
           heading: body.heading || body.subject,
           buttonText: body.buttonText || undefined,
           buttonUrl: body.buttonUrl || undefined,
+          bannerPath: resolveEmailBanner(body.banner),
         });
 
         await db
@@ -707,6 +714,7 @@ adminRoutes.guard({}, (protectedApp) =>
           heading: t.Optional(t.String()),
           buttonText: t.Optional(t.String()),
           buttonUrl: t.Optional(t.String()),
+          banner: t.Optional(t.String()),
         }),
       }
     )
@@ -726,6 +734,10 @@ adminRoutes.guard({}, (protectedApp) =>
           heading: body.heading || body.subject,
           buttonText: body.buttonText || undefined,
           buttonUrl: body.buttonUrl || undefined,
+          bannerPath:
+            body.banner === undefined
+              ? undefined
+              : (resolveEmailBanner(body.banner) ?? ""),
         });
 
         await db
@@ -753,6 +765,66 @@ adminRoutes.guard({}, (protectedApp) =>
           heading: t.Optional(t.String()),
           buttonText: t.Optional(t.String()),
           buttonUrl: t.Optional(t.String()),
+          banner: t.Optional(t.String()),
+        }),
+      }
+    )
+
+    .post(
+      "/emails/banner",
+      async ({ body, set }) => {
+        try {
+          const file = body.banner as File | undefined;
+          if (!file || typeof file === "string") {
+            set.status = 400;
+            return { success: false, error: "Banner image is required" };
+          }
+
+          const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+          if (!allowedTypes.includes(file.type)) {
+            set.status = 400;
+            return {
+              success: false,
+              error: "Banner must be a JPG, PNG, or WEBP image",
+            };
+          }
+
+          if (file.size > 5 * 1024 * 1024) {
+            set.status = 400;
+            return { success: false, error: "Banner must be 5MB or smaller" };
+          }
+
+          const extension =
+            file.type === "image/png"
+              ? "png"
+              : file.type === "image/webp"
+                ? "webp"
+                : "jpg";
+          const filename = `${randomUUID()}.${extension}`;
+          const uploadDir = path.join(process.cwd(), "public", "assets", "banners");
+
+          await fs.promises.mkdir(uploadDir, { recursive: true });
+          await fs.promises.writeFile(
+            path.join(uploadDir, filename),
+            Buffer.from(await file.arrayBuffer())
+          );
+
+          return {
+            success: true,
+            banner: `upload:${filename}`,
+            url: `/assets/banners/${filename}`,
+          };
+        } catch (error) {
+          set.status = 500;
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : "Failed to upload banner",
+          };
+        }
+      },
+      {
+        body: t.Object({
+          banner: t.File(),
         }),
       }
     )

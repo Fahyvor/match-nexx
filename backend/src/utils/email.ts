@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import path from "node:path";
 import fs from "node:fs";
 import { db } from "../db/db";
+import { resolveEmailBanner } from "./emailBanners";
 
 /**
  * Email Service Module - Handles all email sending functionality
@@ -120,16 +121,15 @@ export async function sendAnnouncementEmail({
         <div style="text-align:center;margin:28px 0;">
           <a
             href="${escapeHtml(parsedUrl.toString())}"
-            style="background:#00E5FF;color:#040b1c;padding:14px 26px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;"
+            style="background:#d1a966;color:#050b1b;padding:14px 34px;border-radius:6px;text-decoration:none;font-weight:700;font-size:15px;display:inline-block;"
           >
             ${escapeHtml(buttonText)}
           </a>
         </div>`;
     }
 
-    const resolvedBannerPath =
-      bannerPath || path.join(process.cwd(), "public/assets/match-nexx-holiday-banner.jpg");
-    const hasBanner = fs.existsSync(resolvedBannerPath);
+    const resolvedBannerPath = bannerPath || "";
+    const hasBanner = Boolean(resolvedBannerPath) && fs.existsSync(resolvedBannerPath);
     const bannerCid = "match-nexx-holiday-banner";
 
     const headerHtml = hasBanner
@@ -138,8 +138,8 @@ export async function sendAnnouncementEmail({
             alt="${escapeHtml(heading || subject)}"
             style="display:block;width:100%;height:auto;border:0;"
           />`
-      : `<div style="background:linear-gradient(90deg,#00E5FF,#FF0055);padding:18px 24px;text-align:left;">
-           <strong style="font-size:18px;letter-spacing:2px;color:#040b1c;font-family:monospace;">MATCH.NEXX</strong>
+      : `<div style="background:#050b1b;padding:26px 24px;text-align:center;border-bottom:1px solid #deba75;">
+           <strong style="font-size:20px;letter-spacing:5px;color:#deba75;font-family:Arial,sans-serif;">MATCH.NEXX</strong>
          </div>`;
 
     const info = await transporter.sendMail({
@@ -150,7 +150,7 @@ export async function sendAnnouncementEmail({
         ? {
             attachments: [
               {
-                filename: "match-nexx-holiday-banner.jpg",
+                filename: path.basename(resolvedBannerPath),
                 path: resolvedBannerPath,
                 cid: bannerCid,
               },
@@ -158,17 +158,17 @@ export async function sendAnnouncementEmail({
           }
         : {}),
       html: `
-        <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#040b1c;color:#f4ebd9;border-radius:12px;overflow:hidden;">
+        <div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:auto;background:#050b1b;color:#d7dde7;border-radius:12px;overflow:hidden;">
           ${headerHtml}
-          <div style="padding:28px 24px;">
-            <h2 style="margin:0 0 14px;color:#00E5FF;font-weight:600;">${safeHeading}</h2>
-            <p style="margin:0 0 14px;color:#f4ebd9;">Hi ${safeName},</p>
-            <p style="margin:0 0 18px;line-height:1.7;white-space:pre-line;color:#d6dde8;">${safeMessage}</p>
+          <div style="padding:32px 28px 30px;">
+            <h2 style="margin:0 0 20px;color:#deba75;font-size:24px;line-height:1.3;font-weight:700;">${safeHeading}</h2>
+            <p style="margin:0 0 18px;color:#d7dde7;font-size:15px;line-height:1.7;">Hi ${safeName},</p>
+            <p style="margin:0 0 20px;color:#d7dde7;font-size:15px;line-height:1.75;white-space:pre-line;">${safeMessage}</p>
             ${safeButton}
-            <p style="margin:24px 0 0;color:#b8c2d1;font-size:14px;">
+            <p style="margin:26px 0 0;color:#bac2d0;font-size:15px;line-height:1.7;">
               Best regards,<br />
-              <strong style="color:#f4ebd9;">The MatchNexx Team</strong><br />
-              <a href="https://www.match-nexx.com" style="color:#00E5FF;text-decoration:none;">www.match-nexx.com</a>
+              <strong style="color:#f2ebdb;">The MatchNexx Team</strong><br />
+              <a href="https://www.match-nexx.com" style="color:#deba75;text-decoration:none;">www.match-nexx.com</a>
             </p>
           </div>
         </div>
@@ -193,6 +193,7 @@ export async function sendBulkAnnouncement({
   heading,
   buttonText,
   buttonUrl,
+  bannerPath,
 }: BulkEmailOptions): Promise<{ success: boolean; total: number; sent: number; failed: number; error?: string }> {
   try {
     const recipients = await db.query.users.findMany({
@@ -220,6 +221,7 @@ export async function sendBulkAnnouncement({
             heading,
             buttonText,
             buttonUrl,
+            bannerPath,
           })
         )
       );
@@ -250,13 +252,22 @@ export async function sendHolidayAnnouncement({
   heading,
   buttonText,
   buttonUrl,
+  bannerPath,
 }: BulkEmailOptions): Promise<{ success: boolean; total: number; sent: number; failed: number }> {
+  const resolvedBannerPath =
+    bannerPath === undefined
+      ? resolveEmailBanner("christmas")
+      : bannerPath === "none"
+        ? undefined
+        : bannerPath;
+
   return await sendBulkAnnouncement({
     subject,
     message,
     heading,
     buttonText,
     buttonUrl,
+    bannerPath: resolvedBannerPath,
   });
 }
 

@@ -514,6 +514,7 @@ class ApiClient {
       heading?: string;
       buttonText?: string;
       buttonUrl?: string;
+      banner?: string;
     }) => this.client.post('/admin/emails/send', data),
 
     sendBulkAnnouncement: (data: {
@@ -522,6 +523,7 @@ class ApiClient {
       heading?: string;
       buttonText?: string;
       buttonUrl?: string;
+      banner?: string;
     }) => this.client.post('/admin/emails/bulk-send', data),
 
     sendHolidayAnnouncement: (data: {
@@ -530,7 +532,16 @@ class ApiClient {
       heading?: string;
       buttonText?: string;
       buttonUrl?: string;
+      banner?: string;
     }) => this.client.post('/admin/emails/holiday-announcement', data),
+
+    uploadEmailBanner: (file: File) => {
+      const formData = new FormData();
+      formData.append('banner', file);
+      return this.client.post('/admin/emails/banner', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+    },
 
     getAnnouncements: () => this.client.get('/admin/announcements'),
 
